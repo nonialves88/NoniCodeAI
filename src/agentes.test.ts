@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test, type TestContext } from "node:test";
+import { agenteClaude, agenteGemini, type Ajustes } from "./agentes.js";
+import type { Contexto } from "./nucleo.js";
+
+const FALSO = resolve("testes/programa-falso.mjs");
+const falso = (modo: string) => ({ exe: process.execPath, antes: [FALSO, modo] });
+
+function ajustes(t: TestContext, modo: string, extra: Partial<Ajustes> = {}): Ajustes {
+  const pasta = realpathSync(mkdtempSync(join(tmpdir(), "agente-")));
+  t.after(() => rmSync(pasta, { recursive: true, force: true }));
+  return { pasta, programa: falso(modo), ...extra };
+}
+
+const contexto = (sinal = new AbortController().signal): Contexto => ({
+  sinal,
+  escrever: async () => {},
+  mensagens: [
+    { autor: "dono", texto: "o que e isto?" },
+    { autor: "claude", texto: "um projeto" },
+  ],
+});
+
+const esperar = (ms: number) => new Promise((pronto) => setTimeout(pronto, ms));
+
+test("claude recebe as travas de leitura e o pedido pela entrada", async (t) => {
+  const a = ajustes(t, "claude");
+  const lido = JSON.parse(await agenteClaude(a).responder(contexto()));
+
+  assert.deepEqual(lido.args, [
+    "-p", "--output-format", "json", "--permission-mode", "dontAsk",
+    "--allowedTools", "Read,Grep,Glob", "--tools", "Read,Grep,Glob",
+    "--strict-mcp-config", "--safe-mode", "--restricted",
+  ]);
+  assert.match(lido.entrada, /o que e isto\?/);
+  assert.match(lido.entrada, /um projeto/);
+  assert.equal(lido.pasta, a.pasta);
+});
+
+test("gemini recebe o modo plano sem MCP, mesmo com aviso antes do JSON", async (t) => {
+  const lido = JSON.parse(await agenteGemini(ajustes(t, "gemini")).responder(contexto()));
+
+  assert.deepEqual(lido.args.slice(0, -1), [
+    "-o", "json", "--approval-mode", "plan", "--allowed-mcp-server-names", "nenhum", "-p",
+  ]);
+  assert.match(lido.args.at(-1), /o que e isto\?/);
+});
+
+test("gemini nao recebe um pedido grande demais para a linha de comando", async (t) => {
+  const grande: Contexto = { ...contexto(), mensagens: [{ autor: "dono", texto: "a".repeat(40_000) }] };
+  const resposta = await agenteGemini(ajustes(t, "gemini")).responder(grande);
+
+  assert.equal(resposta, "(nao respondi: o pedido ficou grande demais)");
+});
+
+test("erro do programa vira motivo curto, sem repetir o texto dele", async (t) => {
+  const resposta = await agenteClaude(ajustes(t, "erro")).responder(contexto());
+
+  assert.equal(resposta, "(nao respondi: o login precisa ser refeito no proprio programa)");
+});
+
+test("programa que nao existe vira motivo curto", async (t) => {
+  const a = ajustes(t, "claude", { programa: { exe: "programa-que-nao-existe-123" } });
+
+  assert.equal(await agenteClaude(a).responder(contexto()), "(nao respondi: nao consegui abrir o programa)");
+});
+
+test("tempo esgotado encerra o programa e os filhos dele", async (t) => {
+  const a = ajustes(t, "preso", { tempoMs: 700 });
+
+  assert.equal(await agenteClaude(a).responder(contexto()), "(nao respondi: passou do tempo maximo)");
+  await esperar(1500);
+  assert.equal(existsSync(join(a.pasta, "neto.txt")), false);
+});
+
+test("cancelar encerra o programa e os filhos dele", async (t) => {
+  const a = ajustes(t, "preso");
+  const controle = new AbortController();
+  const resposta = agenteClaude(a).responder(contexto(controle.signal));
+  const recusada = assert.rejects(resposta, { name: "AbortError" });
+
+  while (!existsSync(join(a.pasta, "comecou.txt"))) await esperar(50);
+  controle.abort();
+  await recusada;
+  await esperar(2000);
+  assert.equal(existsSync(join(a.pasta, "neto.txt")), false);
+});

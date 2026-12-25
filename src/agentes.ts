@@ -1,0 +1,123 @@
+// Os agentes reais, so leitura. Cada um usa o programa e o login que o dono ja tem.
+// A trava `escrever` do nucleo nao alcanca programa externo: quem impede escrita sao as opcoes daqui.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { Agente, Mensagem } from "./nucleo.js";
+import { rodar } from "./processo.js";
+
+export interface Programa {
+  exe: string;
+  antes?: string[];
+}
+
+export interface Ajustes {
+  pasta: string;
+  programa: Programa;
+  tempoMs?: number;
+}
+
+const LEITURA = "Read,Grep,Glob";
+// O Gemini recebe o pedido na linha de comando, que no Windows tem limite perto de 32 mil caracteres.
+const MAX_LINHA = 30_000;
+const naoRespondi = (motivo: string) => `(nao respondi: ${motivo})`;
+
+function montarPedido(mensagens: readonly Mensagem[]): string {
+  const falas = mensagens.map(({ autor, texto }) => `[${autor}]\n${texto}`).join("\n\n");
+  return `Voce esta no modo leitura: nao altere nada. Responda ao pedido do dono.\n\n${falas}`;
+}
+
+function motivoDoErro(texto: string): string {
+  if (/quota|exhausted|rate.?limit|\b429\b|limit (reached|exceeded)/i.test(texto)) return "limite de uso atingido";
+  if (/unauthori[sz]ed|\b401\b|log.?in|not authenticated|authentication/i.test(texto)) {
+    return "o login precisa ser refeito no proprio programa";
+  }
+  return "o programa devolveu um erro";
+}
+
+function lerJson(texto: string): Record<string, unknown> | null {
+  const inicio = texto.search(/^\{/m); // o Gemini pode escrever avisos antes do JSON
+  if (inicio < 0) return null;
+  try {
+    return JSON.parse(texto.slice(inicio, texto.lastIndexOf("}") + 1)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+interface Modelo {
+  nome: string;
+  chamada: (pedido: string) => { args: string[]; entrada: string };
+  resposta: (json: Record<string, unknown>) => string | null;
+}
+
+function criar({ nome, chamada, resposta }: Modelo, { pasta, programa, tempoMs = 300_000 }: Ajustes): Agente {
+  return {
+    nome,
+    async responder({ mensagens, sinal }) {
+      const { args, entrada } = chamada(montarPedido(mensagens));
+      if (args.join(" ").length > MAX_LINHA) return naoRespondi("o pedido ficou grande demais");
+
+      const { saida, erros, fim } = await rodar({
+        exe: programa.exe,
+        args: [...(programa.antes ?? []), ...args],
+        entrada,
+        pasta,
+        sinal,
+        tempoMs,
+      });
+      sinal.throwIfAborted();
+      if (fim === "tempo") return naoRespondi("passou do tempo maximo");
+      if (fim === "falhou") return naoRespondi("nao consegui abrir o programa");
+
+      // O texto de erro so serve para classificar: pode ter dado sensivel e nao vai adiante.
+      const json = lerJson(saida);
+      const texto = json && resposta(json);
+      return texto ? texto.trim() : naoRespondi(motivoDoErro(`${erros}\n${saida}`));
+    },
+  };
+}
+
+export function agenteClaude(ajustes: Ajustes): Agente {
+  return criar(
+    {
+      nome: "claude",
+      // --tools tira o que nao e leitura; --restricted prende a leitura a pasta; --safe-mode ignora ganchos.
+      chamada: (pedido) => ({
+        entrada: pedido,
+        args: [
+          "-p", "--output-format", "json", "--permission-mode", "dontAsk",
+          "--allowedTools", LEITURA, "--tools", LEITURA,
+          "--strict-mcp-config", "--safe-mode", "--restricted",
+        ],
+      }),
+      resposta: (j) => (!j["is_error"] && typeof j["result"] === "string" ? j["result"] : null),
+    },
+    ajustes,
+  );
+}
+
+export function agenteGemini(ajustes: Ajustes): Agente {
+  return criar(
+    {
+      nome: "gemini",
+      chamada: (pedido) => ({
+        entrada: "",
+        args: ["-o", "json", "--approval-mode", "plan", "--allowed-mcp-server-names", "nenhum", "-p", pedido],
+      }),
+      resposta: (j) => (!j["error"] && typeof j["response"] === "string" ? j["response"] : null),
+    },
+    ajustes,
+  );
+}
+
+// No Windows, os programas instalados pelo npm sao chamados direto, sem passar pelo .cmd (que pede shell).
+export function localizar(env: NodeJS.ProcessEnv = process.env): { claude: Programa; gemini: Programa } {
+  if (process.platform !== "win32") return { claude: { exe: "claude" }, gemini: { exe: "gemini" } };
+  const npm = join(env["APPDATA"] ?? "", "npm", "node_modules");
+  const claude = join(npm, "@anthropic-ai", "claude-code", "bin", "claude.exe");
+  const gemini = join(npm, "@google", "gemini-cli", "bundle", "gemini.js");
+  return {
+    claude: { exe: existsSync(claude) ? claude : "claude.exe" },
+    gemini: { exe: process.execPath, antes: [gemini] },
+  };
+}
