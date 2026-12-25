@@ -1,0 +1,11 @@
+# Trava de leitura do Gemini. O modo plano sozinho nao basta: na prova real ele gravou um arquivo.
+# Na camada admin, estas regras valem mais que a configuracao do usuario e a do projeto.
+[[rule]]
+toolName = "*"
+decision = "deny"
+priority = 10
+
+[[rule]]
+toolName = ["read_file", "read_many_files", "list_directory", "glob", "grep_search"]
+decision = "allow"
+priority = 100
