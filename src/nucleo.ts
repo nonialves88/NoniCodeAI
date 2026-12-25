@@ -27,15 +27,17 @@ export interface Opcoes {
   sinal?: AbortSignal;
   // Chamada a cada mensagem, na hora em que ela entra na conversa.
   registrar?: (mensagem: Mensagem) => void;
+  // O que ja foi dito, ao continuar uma conversa. Os agentes veem, mas nao e registrado de novo.
+  anteriores?: readonly Mensagem[];
 }
 
 // Cada agente responde uma vez, em ordem, vendo as mensagens anteriores.
 export async function conversar(
   agentes: readonly Agente[],
   pedido: string,
-  { escrever, modo = "leitura", sinal = new AbortController().signal, registrar }: Opcoes,
+  { escrever, modo = "leitura", sinal = new AbortController().signal, registrar, anteriores = [] }: Opcoes,
 ): Promise<Mensagem[]> {
-  const mensagens: Mensagem[] = [];
+  const mensagens: Mensagem[] = [...anteriores];
   const adicionar = (mensagem: Mensagem) => {
     mensagens.push(mensagem);
     registrar?.(mensagem);

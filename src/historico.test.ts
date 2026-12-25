@@ -60,3 +60,21 @@ test("conversa cancelada deixa no historico o que ja tinha sido dito", async () 
   ]);
   historico.fechar();
 });
+
+test("ultima conversa ignora as vazias e continua recebendo mensagens", () => {
+  const historico = abrirHistorico(":memory:");
+  assert.equal(historico.ultimaConversa(), null);
+
+  const usada = historico.novaConversa();
+  usada.registrar({ autor: "dono", texto: "ola" });
+  historico.novaConversa(); // vazia
+
+  const ultima = historico.ultimaConversa();
+  assert.equal(ultima?.id, usada.id);
+  ultima?.registrar({ autor: "um", texto: "oi" });
+  assert.deepEqual(historico.ler(usada.id), [
+    { autor: "dono", texto: "ola" },
+    { autor: "um", texto: "oi" },
+  ]);
+  historico.fechar();
+});

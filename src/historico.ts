@@ -8,6 +8,8 @@ export interface Conversa {
 
 export interface Historico {
   novaConversa(): Conversa;
+  // A conversa mais recente que tem mensagens, ou null.
+  ultimaConversa(): Conversa | null;
   ler(conversaId: number): Mensagem[];
   fechar(): void;
 }
@@ -31,16 +33,19 @@ export function abrirHistorico(arquivo: string): Historico {
   const listar = banco.prepare(
     "SELECT autor, texto FROM mensagem WHERE conversa_id = ? ORDER BY id",
   );
+  const ultima = banco.prepare("SELECT MAX(conversa_id) AS id FROM mensagem");
+  const abrir = (id: number): Conversa => ({
+    id,
+    registrar: ({ autor, texto }) => {
+      inserir.run(id, autor, texto);
+    },
+  });
 
   return {
-    novaConversa() {
-      const id = Number(criar.run().lastInsertRowid);
-      return {
-        id,
-        registrar: ({ autor, texto }) => {
-          inserir.run(id, autor, texto);
-        },
-      };
+    novaConversa: () => abrir(Number(criar.run().lastInsertRowid)),
+    ultimaConversa() {
+      const id = ultima.get()?.["id"];
+      return id == null ? null : abrir(Number(id));
     },
     ler: (conversaId) =>
       listar.all(conversaId).map((linha) => ({
