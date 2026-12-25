@@ -41,14 +41,32 @@ test("claude recebe as travas de leitura e o pedido pela entrada", async (t) => 
 });
 
 test("gemini recebe a politica de leitura, mesmo com aviso antes do JSON", async (t) => {
-  const lido = JSON.parse(await agenteGemini(ajustes(t, "gemini")).responder(contexto()));
+  const a = ajustes(t, "gemini");
+  const lido = JSON.parse(await agenteGemini(a).responder(contexto()));
 
   assert.deepEqual(lido.args.slice(0, -1), [
     "-o", "json", "--approval-mode", "plan", "--allowed-mcp-server-names", "nenhum",
-    "--extensions", "none", "--admin-policy", resolve("config/gemini-leitura.toml"), "-p",
+    "--extensions", "none", "--admin-policy", resolve("config/gemini-leitura.toml"),
+    "--include-directories", a.pasta, "-p",
   ]);
   assert.match(readFileSync("config/gemini-leitura.toml", "utf8"), /toolName = "\*"\r?\ndecision = "deny"/);
   assert.match(lido.args.at(-1), /o que e isto\?/);
+});
+
+// Aberto na pasta do projeto, o Gemini executa os ganchos do .gemini/settings.json dela, apesar da politica.
+test("gemini abre numa pasta vazia, que some depois, e recebe o projeto so para leitura", async (t) => {
+  const a = ajustes(t, "gemini");
+  const lido = JSON.parse(await agenteGemini(a).responder(contexto()));
+
+  assert.notEqual(lido.pasta, a.pasta);
+  assert.equal(existsSync(lido.pasta), false);
+  assert.ok(lido.args.at(-1).includes(a.pasta));
+});
+
+test("gemini recusa pasta com virgula, que ele leria como duas", async (t) => {
+  const a = ajustes(t, "gemini", { pasta: "/projetos/um,dois" });
+
+  assert.equal(await agenteGemini(a).responder(contexto()), "(nao respondi: o Gemini nao aceita pasta com virgula no nome)");
 });
 
 test("gemini nao roda se a politica de leitura sumiu", async (t) => {

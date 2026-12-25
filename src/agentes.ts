@@ -1,6 +1,8 @@
 // Os agentes reais, so leitura. Cada um usa o programa e o login que o dono ja tem.
 // A trava `escrever` do nucleo nao alcanca programa externo: quem impede escrita sao as opcoes daqui.
 import { existsSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Agente, Mensagem } from "./nucleo.js";
@@ -107,26 +109,35 @@ export function agenteClaude(ajustes: Ajustes): Agente {
   );
 }
 
+// Aberto na pasta do projeto, o Gemini executaria os ganchos do .gemini dela, e a politica nao impede isso.
+// Por isso ele abre numa pasta vazia e recebe o projeto como pasta extra, da qual so le os arquivos.
 export function agenteGemini(ajustes: Ajustes, politica = POLITICA_GEMINI): Agente {
-  const agente = criar(
-    {
-      nome: "gemini",
-      chamada: (pedido) => ({
-        entrada: "",
-        args: [
-          "-o", "json", "--approval-mode", "plan", "--allowed-mcp-server-names", "nenhum",
-          "--extensions", "none", "--admin-policy", politica, "-p", pedido,
-        ],
-      }),
-      resposta: (j) => (!j["error"] && typeof j["response"] === "string" ? j["response"] : null),
-    },
-    ajustes,
-  );
-  // Sem a politica, o modo plano nao impede o Gemini de gravar: melhor nao rodar.
+  const { pasta } = ajustes;
+  const modelo: Modelo = {
+    nome: "gemini",
+    chamada: (pedido) => ({
+      entrada: "",
+      args: [
+        "-o", "json", "--approval-mode", "plan", "--allowed-mcp-server-names", "nenhum",
+        "--extensions", "none", "--admin-policy", politica, "--include-directories", pasta,
+        "-p", `A pasta do projeto e ${pasta}\n${pedido}`,
+      ],
+    }),
+    resposta: (j) => (!j["error"] && typeof j["response"] === "string" ? j["response"] : null),
+  };
   return {
-    ...agente,
-    responder: async (contexto) =>
-      existsSync(politica) ? agente.responder(contexto) : naoRespondi("falta o arquivo da trava de leitura"),
+    nome: modelo.nome,
+    async responder(contexto) {
+      // Sem a politica, o modo plano nao impede o Gemini de gravar: melhor nao rodar.
+      if (!existsSync(politica)) return naoRespondi("falta o arquivo da trava de leitura");
+      if (pasta.includes(",")) return naoRespondi("o Gemini nao aceita pasta com virgula no nome");
+      const vazia = await mkdtemp(join(tmpdir(), "nonicodeai-"));
+      try {
+        return await criar(modelo, { ...ajustes, pasta: vazia }).responder(contexto);
+      } finally {
+        await rm(vazia, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+      }
+    },
   };
 }
 

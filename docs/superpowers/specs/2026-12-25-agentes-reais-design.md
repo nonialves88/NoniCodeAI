@@ -18,6 +18,8 @@ e salva tudo em `historico.db`. A pasta lida é a atual, ou a indicada em `--pas
 - **Gemini:** `-o json --approval-mode plan --allowed-mcp-server-names nenhum --extensions none
   --admin-policy config/gemini-leitura.toml -p <pedido>`. A politica nega tudo que nao e leitura. Ela entrou
   porque, na prova real, o modo plano sozinho deixou o Gemini criar o arquivo.
+  Ele abre numa pasta temporaria vazia e recebe o projeto por `--include-directories`: aberto no projeto,
+  executaria os ganchos do `.gemini/settings.json` de la, apesar da politica.
 - Programa sem shell no meio: argumentos em lista.
 - `Ctrl+C` cancela e encerra o programa e os filhos dele (`taskkill /T` no Windows).
 - Tempo máximo de 5 minutos por agente.
