@@ -49,7 +49,7 @@ test("cancelamento encerra a conversa e nao chama o proximo agente", async () =>
   const travado: Agente = {
     nome: "travado",
     responder: (contexto) => {
-      controle.signal.addEventListener("abort", () => {
+      contexto.sinal.addEventListener("abort", () => {
         escritaTardia = contexto.escrever("tarde.txt", "x");
         escritaTardia.catch(() => {});
       });
@@ -75,6 +75,31 @@ test("cancelamento encerra a conversa e nao chama o proximo agente", async () =>
   await assert.rejects(escritaTardia!, { name: "AbortError" });
   assert.equal(chamouSegundo, false);
   assert.deepEqual(escritas, []);
+});
+
+test("cancelar durante uma escrita espera ela terminar e avisa pelo sinal", async () => {
+  const controle = new AbortController();
+  let terminar!: () => void;
+  let avisada = false;
+  let encerrou = false;
+
+  const conversa = conversar([agenteEscritor], "ola", {
+    escrever: (_caminho, _conteudo, sinal) =>
+      new Promise<void>((resolve) => {
+        sinal.addEventListener("abort", () => (avisada = true));
+        terminar = resolve;
+      }),
+    modo: "escrita",
+    sinal: controle.signal,
+  });
+  conversa.catch(() => {}).finally(() => (encerrou = true));
+  controle.abort();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(avisada, true);
+  assert.equal(encerrou, false);
+  terminar();
+  await assert.rejects(conversa, { name: "AbortError" });
 });
 
 test("modo leitura, que e o padrao, bloqueia a escrita", async () => {

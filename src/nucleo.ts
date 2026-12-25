@@ -2,6 +2,9 @@ export type Modo = "leitura" | "escrita";
 
 export type Escrever = (caminho: string, conteudo: string) => Promise<void>;
 
+// Funcao de escrita de quem usa o nucleo; recebe o sinal para poder parar.
+export type Gravar = (caminho: string, conteudo: string, sinal: AbortSignal) => Promise<void>;
+
 export interface Mensagem {
   autor: string;
   texto: string;
@@ -19,7 +22,7 @@ export interface Agente {
 }
 
 export interface Opcoes {
-  escrever: Escrever;
+  escrever: Gravar;
   modo?: Modo;
   sinal?: AbortSignal;
 }
@@ -32,24 +35,33 @@ export async function conversar(
 ): Promise<Mensagem[]> {
   const mensagens: Mensagem[] = [{ autor: "dono", texto: pedido }];
 
+  const pendentes: Promise<void>[] = [];
+
   // Unico caminho de escrita que o nucleo entrega aos agentes.
   const escreverProtegido: Escrever = async (caminho, conteudo) => {
     sinal.throwIfAborted();
     if (modo !== "escrita") {
       throw new Error(`Escrita bloqueada no modo leitura: ${caminho}`);
     }
-    await escrever(caminho, conteudo);
+    const escrita = (async () => escrever(caminho, conteudo, sinal))();
+    pendentes.push(escrita);
+    await escrita;
   };
 
-  for (const agente of agentes) {
-    sinal.throwIfAborted();
-    const resposta = agente.responder({
-      mensagens: [...mensagens],
-      sinal,
-      escrever: escreverProtegido,
-    });
-    const texto = await comCancelamento(resposta, sinal);
-    mensagens.push({ autor: agente.nome, texto });
+  try {
+    for (const agente of agentes) {
+      sinal.throwIfAborted();
+      const resposta = agente.responder({
+        mensagens: [...mensagens],
+        sinal,
+        escrever: escreverProtegido,
+      });
+      const texto = await comCancelamento(resposta, sinal);
+      mensagens.push({ autor: agente.nome, texto });
+    }
+  } finally {
+    // A conversa so encerra depois que nenhuma escrita iniciada esta em andamento.
+    await Promise.allSettled(pendentes);
   }
 
   return mensagens;
