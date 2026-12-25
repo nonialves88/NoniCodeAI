@@ -1,6 +1,9 @@
 {
   "name": "nonicodeai",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "description": "Conversa com o Claude Code e o Gemini CLI sobre um projeto, só leitura.",
+  "author": "nonialves88",
+  "main": "dist/janela.js",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,13 +11,51 @@
   },
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc",
-    "test": "npm run build && node --test \"dist/**/*.test.js\"",
+    "test": "npm run build && node --test \"dist/**/*.test.js\" \"testes/**/*.test.mjs\"",
     "preperguntar": "npm run build",
     "perguntar": "node dist/perguntar.js",
-    "provar": "npm run build && node dist/provar.js"
+    "provar": "npm run build && node dist/provar.js",
+    "janela": "npm run build && electron .",
+    "instalador": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.9.0"
+  },
+  "build": {
+    "appId": "com.nonialves88.nonicodeai",
+    "productName": "NoniCodeAI",
+    "asar": false,
+    "directories": {
+      "output": "instalador"
+    },
+    "files": [
+      "dist/**/*.js",
+      "!dist/**/*.test.js",
+      "!dist/perguntar.js",
+      "!dist/provar.js",
+      "janela/**",
+      "config/**"
+    ],
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "include": "build/installer.nsh",
+      "artifactName": "NoniCodeAI-Setup.${ext}"
+    }
   }
 }

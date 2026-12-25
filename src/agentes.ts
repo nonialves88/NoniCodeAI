@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Agente, Mensagem } from "./nucleo.js";
 import { rodar } from "./processo.js";
@@ -15,7 +15,7 @@ export interface Programa {
 
 export interface Ajustes {
   pasta: string;
-  programa: Programa;
+  programa: Programa | null; // null quando nao esta instalado
   tempoMs?: number;
 }
 
@@ -67,6 +67,7 @@ function criar({ nome, chamada, resposta }: Modelo, { pasta, programa, tempoMs =
   return {
     nome,
     async responder({ mensagens, sinal }) {
+      if (!programa) return naoRespondi("nao encontrei o programa neste computador");
       const { args, entrada } = chamada(montarPedido(mensagens));
       if (tamanho(args.join(" ")) > MAX_LINHA) return naoRespondi("o pedido ficou grande demais");
 
@@ -141,14 +142,30 @@ export function agenteGemini(ajustes: Ajustes, politica = POLITICA_GEMINI): Agen
   };
 }
 
+export interface Programas {
+  claude: Programa | null;
+  gemini: Programa | null;
+}
+
+// So por caminho completo: um nome solto seria procurado tambem na pasta do projeto lido.
+function noPath(nome: string, env: NodeJS.ProcessEnv): string | null {
+  const path = Object.entries(env).find(([chave]) => chave.toUpperCase() === "PATH")?.[1] ?? "";
+  const pastas = path.split(delimiter).filter((pasta) => isAbsolute(pasta));
+  return pastas.map((pasta) => join(pasta, nome)).find((caminho) => existsSync(caminho)) ?? null;
+}
+
 // No Windows, os programas instalados pelo npm sao chamados direto, sem passar pelo .cmd (que pede shell).
-export function localizar(env: NodeJS.ProcessEnv = process.env): { claude: Programa; gemini: Programa } {
-  if (process.platform !== "win32") return { claude: { exe: "claude" }, gemini: { exe: "gemini" } };
+export function localizar(env: NodeJS.ProcessEnv = process.env): Programas {
+  const programa = (exe: string | null) => (exe ? { exe } : null);
+  if (process.platform !== "win32") {
+    return { claude: programa(noPath("claude", env)), gemini: programa(noPath("gemini", env)) };
+  }
   const npm = join(env["APPDATA"] ?? "", "npm", "node_modules");
   const claude = join(npm, "@anthropic-ai", "claude-code", "bin", "claude.exe");
   const gemini = join(npm, "@google", "gemini-cli", "bundle", "gemini.js");
+  const node = noPath("node.exe", env); // dentro do Electron, process.execPath nao e o Node
   return {
-    claude: { exe: existsSync(claude) ? claude : "claude.exe" },
-    gemini: { exe: process.execPath, antes: [gemini] },
+    claude: programa(existsSync(claude) ? claude : noPath("claude.exe", env)),
+    gemini: node && existsSync(gemini) ? { exe: node, antes: [gemini] } : null,
   };
 }

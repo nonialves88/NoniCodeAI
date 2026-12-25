@@ -1,0 +1,53 @@
+# Testa no Windows, monta o instalador e confere que ele instala, abre e desinstala.
+name: Instalador
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run instalador
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NoniCodeAI-Setup
+          path: instalador/NoniCodeAI-Setup.exe
+          if-no-files-found: error
+      - name: Instalar, abrir e desinstalar
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pasta = "$env:LOCALAPPDATA\Programs\NoniCodeAI"
+          $comando = "$env:LOCALAPPDATA\Microsoft\WindowsApps\nonicode.cmd"
+          Start-Process -Wait instalador\NoniCodeAI-Setup.exe -ArgumentList '/S'
+          Get-Content $comando
+          $ajuda = & $comando --ajuda
+          if ($LASTEXITCODE -ne 0 -or "$ajuda" -notmatch 'Uso: nonicode') { throw "nonicode nao respondeu: $ajuda" }
+          '/sair' | & $comando .
+          if ($LASTEXITCODE -ne 0) { throw 'nonicode nao abriu a conversa' }
+
+          Remove-Item "$env:APPDATA\NoniCodeAI\historico.db"
+          $app = Start-Process "$pasta\NoniCodeAI.exe" -PassThru
+          foreach ($i in 1..30) { Start-Sleep 1; $app.Refresh(); if ($app.MainWindowTitle) { break } }
+          if ($app.MainWindowTitle -ne 'NoniCodeAI') { throw "a janela nao abriu: '$($app.MainWindowTitle)'" }
+          if (-not (Test-Path "$env:APPDATA\NoniCodeAI\historico.db")) { throw 'a janela nao abriu o historico' }
+          $app.CloseMainWindow() | Out-Null
+          if (-not $app.WaitForExit(15000)) { throw 'a janela nao fechou' }
+
+          $desinstalar = Get-ChildItem $pasta -Filter 'Uninstall*.exe' | Select-Object -First 1
+          Start-Process -Wait $desinstalar.FullName -ArgumentList '/S'
+          foreach ($i in 1..30) { if (-not (Test-Path $comando)) { break }; Start-Sleep 1 }
+          if (Test-Path $comando) { throw 'o comando nonicode ficou para tras' }
+          if (-not (Test-Path "$env:APPDATA\NoniCodeAI\historico.db")) { throw 'o historico foi apagado' }
+          'Tudo certo.'

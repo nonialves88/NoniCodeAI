@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'" />
+    <title>NoniCodeAI</title>
+    <link rel="stylesheet" href="estilo.css" />
+    <script type="module" src="tela.js"></script>
+  </head>
+  <body>
+    <aside>
+      <button id="nova" type="button">Nova conversa</button>
+      <nav id="conversas" aria-label="Conversas"></nav>
+    </aside>
+    <main>
+      <header>
+        <button id="pasta" type="button" title="Trocar a pasta do projeto">Escolher pasta</button>
+        <span>Só leitura</span>
+      </header>
+      <section id="falas" aria-live="polite" tabindex="0" aria-label="Conversa"></section>
+      <p id="aviso" role="status"></p>
+      <form id="envio">
+        <textarea id="pergunta" rows="2" aria-label="Pergunta" placeholder="Pergunte sobre o projeto"></textarea>
+        <button id="enviar" type="submit">Enviar</button>
+        <button id="parar" type="button" hidden>Parar</button>
+      </form>
+    </main>
+  </body>
+</html>

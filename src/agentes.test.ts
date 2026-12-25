@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
-import { agenteClaude, agenteGemini, type Ajustes } from "./agentes.js";
+import { agenteClaude, agenteGemini, localizar, type Ajustes } from "./agentes.js";
 import type { Contexto } from "./nucleo.js";
 
 const FALSO = resolve("testes/programa-falso.mjs");
@@ -136,4 +136,24 @@ test("aspas contam em dobro no limite, porque o Windows as escapa", async (t) =>
   const aspas: Contexto = { ...contexto(), mensagens: [{ autor: "dono", texto: '"'.repeat(16_000) }] };
 
   assert.equal(await agenteGemini(ajustes(t, "gemini")).responder(aspas), "(nao respondi: o pedido ficou grande demais)");
+});
+
+test("programa ausente vira motivo curto, sem tentar abrir nada", async (t) => {
+  const a = ajustes(t, "claude", { programa: null });
+
+  for (const fabrica of [agenteClaude, agenteGemini]) {
+    assert.equal(await fabrica(a).responder(contexto()), "(nao respondi: nao encontrei o programa neste computador)");
+  }
+});
+
+// Nome solto seria procurado tambem na pasta do projeto lido.
+test("localiza os programas so por caminho completo, e nunca pela pasta atual", (t) => {
+  const { pasta } = ajustes(t, "claude");
+  const fim = process.platform === "win32" ? ".exe" : "";
+  for (const nome of ["claude", "node", "gemini"]) writeFileSync(join(pasta, nome + fim), "");
+
+  const achados = localizar({ PATH: ["", ".", pasta].join(delimiter), APPDATA: pasta });
+  assert.equal(achados.claude?.exe, join(pasta, `claude${fim}`));
+  const nada = localizar({ PATH: ["", "."].join(delimiter), APPDATA: pasta });
+  assert.deepEqual(nada, { claude: null, gemini: null });
 });
