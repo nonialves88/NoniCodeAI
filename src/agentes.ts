@@ -2,6 +2,7 @@
 // A trava `escrever` do nucleo nao alcanca programa externo: quem impede escrita sao as opcoes daqui.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Agente, Mensagem } from "./nucleo.js";
 import { rodar } from "./processo.js";
 
@@ -19,6 +20,7 @@ export interface Ajustes {
 const LEITURA = "Read,Grep,Glob";
 // O Gemini recebe o pedido na linha de comando, que no Windows tem limite perto de 32 mil caracteres.
 const MAX_LINHA = 30_000;
+const POLITICA_GEMINI = fileURLToPath(new URL("../config/gemini-leitura.toml", import.meta.url));
 const naoRespondi = (motivo: string) => `(nao respondi: ${motivo})`;
 
 function montarPedido(mensagens: readonly Mensagem[]): string {
@@ -96,18 +98,27 @@ export function agenteClaude(ajustes: Ajustes): Agente {
   );
 }
 
-export function agenteGemini(ajustes: Ajustes): Agente {
-  return criar(
+export function agenteGemini(ajustes: Ajustes, politica = POLITICA_GEMINI): Agente {
+  const agente = criar(
     {
       nome: "gemini",
       chamada: (pedido) => ({
         entrada: "",
-        args: ["-o", "json", "--approval-mode", "plan", "--allowed-mcp-server-names", "nenhum", "-p", pedido],
+        args: [
+          "-o", "json", "--approval-mode", "plan", "--allowed-mcp-server-names", "nenhum",
+          "--extensions", "none", "--admin-policy", politica, "-p", pedido,
+        ],
       }),
       resposta: (j) => (!j["error"] && typeof j["response"] === "string" ? j["response"] : null),
     },
     ajustes,
   );
+  // Sem a politica, o modo plano nao impede o Gemini de gravar: melhor nao rodar.
+  return {
+    ...agente,
+    responder: async (contexto) =>
+      existsSync(politica) ? agente.responder(contexto) : naoRespondi("falta o arquivo da trava de leitura"),
+  };
 }
 
 // No Windows, os programas instalados pelo npm sao chamados direto, sem passar pelo .cmd (que pede shell).

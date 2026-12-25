@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -40,13 +40,21 @@ test("claude recebe as travas de leitura e o pedido pela entrada", async (t) => 
   assert.equal(lido.pasta, a.pasta);
 });
 
-test("gemini recebe o modo plano sem MCP, mesmo com aviso antes do JSON", async (t) => {
+test("gemini recebe a politica de leitura, mesmo com aviso antes do JSON", async (t) => {
   const lido = JSON.parse(await agenteGemini(ajustes(t, "gemini")).responder(contexto()));
 
   assert.deepEqual(lido.args.slice(0, -1), [
-    "-o", "json", "--approval-mode", "plan", "--allowed-mcp-server-names", "nenhum", "-p",
+    "-o", "json", "--approval-mode", "plan", "--allowed-mcp-server-names", "nenhum",
+    "--extensions", "none", "--admin-policy", resolve("config/gemini-leitura.toml"), "-p",
   ]);
+  assert.match(readFileSync("config/gemini-leitura.toml", "utf8"), /toolName = "\*"\ndecision = "deny"/);
   assert.match(lido.args.at(-1), /o que e isto\?/);
+});
+
+test("gemini nao roda se a politica de leitura sumiu", async (t) => {
+  const resposta = await agenteGemini(ajustes(t, "gemini"), "nao-existe.toml").responder(contexto());
+
+  assert.equal(resposta, "(nao respondi: falta o arquivo da trava de leitura)");
 });
 
 test("gemini nao recebe um pedido grande demais para a linha de comando", async (t) => {
