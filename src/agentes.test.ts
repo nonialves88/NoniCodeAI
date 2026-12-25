@@ -47,7 +47,7 @@ test("gemini recebe a politica de leitura, mesmo com aviso antes do JSON", async
     "-o", "json", "--approval-mode", "plan", "--allowed-mcp-server-names", "nenhum",
     "--extensions", "none", "--admin-policy", resolve("config/gemini-leitura.toml"), "-p",
   ]);
-  assert.match(readFileSync("config/gemini-leitura.toml", "utf8"), /toolName = "\*"\ndecision = "deny"/);
+  assert.match(readFileSync("config/gemini-leitura.toml", "utf8"), /toolName = "\*"\r?\ndecision = "deny"/);
   assert.match(lido.args.at(-1), /o que e isto\?/);
 });
 
