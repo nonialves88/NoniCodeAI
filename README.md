@@ -1,8 +1,22 @@
 # NoniCodeAI
 
-Projeto local. Primeira etapa: prova tecnica do nucleo (Fase 0).
+Conversa com o Claude Code e o Gemini CLI sobre um projeto, numa janela ou no terminal. Por enquanto so le:
+nenhum dos dois altera arquivos.
 
-## Como rodar
+## Instalar no Windows
+
+Antes, tenha o Claude Code e o Gemini CLI instalados e logados, e o Node.js 22.13 ou mais novo.
+
+Abra o `NoniCodeAI-Setup.exe`. Ele instala so para o seu usuario, sem pedir administrador. Como nao tem
+assinatura paga, o Windows pode avisar que o aplicativo nao e reconhecido.
+
+- **Janela:** abra o NoniCodeAI pelo menu Iniciar e escolha a pasta do projeto.
+- **Terminal:** digite `nonicode` na pasta do projeto, ou `nonicode C:\caminho\do\projeto`.
+  Com `--continuar`, retoma a ultima conversa daquela pasta.
+
+As conversas dos dois ficam em `%APPDATA%\NoniCodeAI\historico.db`. Desinstalar nao apaga esse arquivo.
+
+## Desenvolver
 
 Requer Node.js 22.13 ou mais novo (o historico usa o `node:sqlite`).
 
@@ -10,6 +24,8 @@ Requer Node.js 22.13 ou mais novo (o historico usa o `node:sqlite`).
 npm install     # instala as dependencias
 npm run build   # compila src/ para dist/
 npm test        # compila e roda os testes
+npm run janela       # abre a janela sem instalar
+npm run instalador   # gera instalador/NoniCodeAI-Setup.exe
 ```
 
 ## Perguntar aos agentes
@@ -24,5 +40,5 @@ npm run provar   # gasta uma chamada de cada: confere que nenhum consegue criar 
 ```
 
 A trava de escrita do nucleo nao alcanca programa externo: quem impede sao as opcoes de cada um.
-As conversas ficam em `historico.db`. Ao continuar, repita a `--pasta` se tiver usado uma.
+As conversas do `perguntar` ficam em `historico.db`, na pasta deste projeto. Ao continuar, repita a `--pasta` se tiver usado uma.
 Em conversa longa, as falas mais antigas nao vao para os agentes, mas seguem no historico.
