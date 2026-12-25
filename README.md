@@ -18,9 +18,11 @@ Usa o Claude Code e o Gemini CLI ja instalados e logados, so para leitura.
 
 ```sh
 npm run perguntar -- "o que este projeto faz?"
+npm run perguntar -- --continuar "e qual parte e a mais fragil?"   # retoma a ultima conversa
 npm run perguntar -- --pasta ../outro-projeto "resuma o codigo"
 npm run provar   # gasta uma chamada de cada: confere que nenhum consegue criar arquivo
 ```
 
 A trava de escrita do nucleo nao alcanca programa externo: quem impede sao as opcoes de cada um.
-As conversas ficam em `historico.db`.
+As conversas ficam em `historico.db`. Ao continuar, repita a `--pasta` se tiver usado uma.
+Em conversa longa, as falas mais antigas nao vao para os agentes, mas seguem no historico.

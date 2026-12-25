@@ -140,3 +140,19 @@ test("modo escrita permite a escrita", async () => {
   await conversar([agenteEscritor], "ola", { escrever, modo: "escrita" });
   assert.deepEqual(escritas, ["a.txt"]);
 });
+
+test("continuar mostra as mensagens anteriores sem registrar de novo", async () => {
+  const { escrever } = escritaFalsa();
+  const registradas: string[] = [];
+  const mensagens = await conversar([agenteFalso("um")], "e agora?", {
+    escrever,
+    anteriores: [
+      { autor: "dono", texto: "ola" },
+      { autor: "um", texto: "oi" },
+    ],
+    registrar: ({ texto }) => registradas.push(texto),
+  });
+
+  assert.equal(mensagens.length, 4);
+  assert.deepEqual(registradas, ["e agora?", "um leu 3"]);
+});

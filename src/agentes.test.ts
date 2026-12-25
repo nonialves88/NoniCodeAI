@@ -96,3 +96,26 @@ test("cancelar encerra o programa e os filhos dele", async (t) => {
   await esperar(2000);
   assert.equal(existsSync(join(a.pasta, "neto.txt")), false);
 });
+
+test("conversa longa perde as falas antigas, nunca o pedido atual", async (t) => {
+  const longa: Contexto = {
+    ...contexto(),
+    mensagens: [
+      { autor: "dono", texto: "ANTIGA " + "a".repeat(20_000) },
+      { autor: "claude", texto: "RECENTE " + "b".repeat(15_000) },
+      { autor: "dono", texto: "PEDIDO ATUAL" },
+      { autor: "claude", texto: "RESPOSTA ATUAL" },
+    ],
+  };
+  const pedido = JSON.parse(await agenteGemini(ajustes(t, "gemini")).responder(longa)).args.at(-1);
+
+  assert.doesNotMatch(pedido, /ANTIGA/);
+  assert.match(pedido, /falas mais antigas ficaram de fora/);
+  assert.match(pedido, /RECENTE[^]*PEDIDO ATUAL[^]*RESPOSTA ATUAL/);
+});
+
+test("aspas contam em dobro no limite, porque o Windows as escapa", async (t) => {
+  const aspas: Contexto = { ...contexto(), mensagens: [{ autor: "dono", texto: '"'.repeat(16_000) }] };
+
+  assert.equal(await agenteGemini(ajustes(t, "gemini")).responder(aspas), "(nao respondi: o pedido ficou grande demais)");
+});

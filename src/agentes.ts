@@ -20,12 +20,21 @@ export interface Ajustes {
 const LEITURA = "Read,Grep,Glob";
 // O Gemini recebe o pedido na linha de comando, que no Windows tem limite perto de 32 mil caracteres.
 const MAX_LINHA = 30_000;
+const MAX_FALAS = 28_000; // sobra espaco para as opcoes
 const POLITICA_GEMINI = fileURLToPath(new URL("../config/gemini-leitura.toml", import.meta.url));
 const naoRespondi = (motivo: string) => `(nao respondi: ${motivo})`;
 
+// No Windows, cada aspa ou barra invertida pode ganhar outra barra na linha de comando.
+const tamanho = (texto: string) => texto.length + (texto.match(/["\\]/g)?.length ?? 0);
+
+// Se nao couber tudo, saem as falas mais antigas. O pedido atual e as respostas a ele sempre ficam.
 function montarPedido(mensagens: readonly Mensagem[]): string {
-  const falas = mensagens.map(({ autor, texto }) => `[${autor}]\n${texto}`).join("\n\n");
-  return `Voce esta no modo leitura: nao altere nada. Responda ao pedido do dono.\n\n${falas}`;
+  const falas = mensagens.map(({ autor, texto }) => `[${autor}]\n${texto}`);
+  const atual = mensagens.findLastIndex(({ autor }) => autor === "dono");
+  let inicio = 0;
+  while (inicio < atual && tamanho(falas.slice(inicio).join("\n\n")) > MAX_FALAS) inicio++;
+  const corte = inicio > 0 ? "(As falas mais antigas ficaram de fora.)\n\n" : "";
+  return `Voce esta no modo leitura: nao altere nada. Responda ao ultimo pedido do dono.\n\n${corte}${falas.slice(inicio).join("\n\n")}`;
 }
 
 function motivoDoErro(texto: string): string {
@@ -57,7 +66,7 @@ function criar({ nome, chamada, resposta }: Modelo, { pasta, programa, tempoMs =
     nome,
     async responder({ mensagens, sinal }) {
       const { args, entrada } = chamada(montarPedido(mensagens));
-      if (args.join(" ").length > MAX_LINHA) return naoRespondi("o pedido ficou grande demais");
+      if (tamanho(args.join(" ")) > MAX_LINHA) return naoRespondi("o pedido ficou grande demais");
 
       const { saida, erros, fim } = await rodar({
         exe: programa.exe,
