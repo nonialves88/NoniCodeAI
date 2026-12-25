@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { conversar, type Agente, type Escrever } from "./nucleo.js";
+
+function agenteFalso(nome: string): Agente {
+  return {
+    nome,
+    responder: async ({ mensagens }) => `${nome} leu ${mensagens.length}`,
+  };
+}
+
+const agenteEscritor: Agente = {
+  nome: "escritor",
+  async responder({ escrever }) {
+    await escrever("a.txt", "oi");
+    return "escrevi";
+  },
+};
+
+function escritaFalsa() {
+  const escritas: string[] = [];
+  const escrever: Escrever = async (caminho) => {
+    escritas.push(caminho);
+  };
+  return { escritas, escrever };
+}
+
+test("conversa com 2 agentes falsos, em ordem", async () => {
+  const { escrever } = escritaFalsa();
+  const mensagens = await conversar(
+    [agenteFalso("um"), agenteFalso("dois")],
+    "ola",
+    { escrever },
+  );
+  assert.deepEqual(mensagens, [
+    { autor: "dono", texto: "ola" },
+    { autor: "um", texto: "um leu 1" },
+    { autor: "dois", texto: "dois leu 2" },
+  ]);
+});
+
+test("cancelamento encerra a conversa e nao chama o proximo agente", async () => {
+  const { escritas, escrever } = escritaFalsa();
+  const controle = new AbortController();
+  let chamouSegundo = false;
+  let escritaTardia: Promise<void> | undefined;
+
+  // Ignora o sinal, nunca responde e tenta escrever depois de cancelado.
+  const travado: Agente = {
+    nome: "travado",
+    responder: (contexto) => {
+      controle.signal.addEventListener("abort", () => {
+        escritaTardia = contexto.escrever("tarde.txt", "x");
+        escritaTardia.catch(() => {});
+      });
+      return new Promise<string>(() => {});
+    },
+  };
+  const segundo: Agente = {
+    nome: "segundo",
+    responder: async () => {
+      chamouSegundo = true;
+      return "";
+    },
+  };
+
+  const conversa = conversar([travado, segundo], "ola", {
+    escrever,
+    modo: "escrita",
+    sinal: controle.signal,
+  });
+  controle.abort();
+
+  await assert.rejects(conversa, { name: "AbortError" });
+  await assert.rejects(escritaTardia!, { name: "AbortError" });
+  assert.equal(chamouSegundo, false);
+  assert.deepEqual(escritas, []);
+});
+
+test("modo leitura, que e o padrao, bloqueia a escrita", async () => {
+  const { escritas, escrever } = escritaFalsa();
+  await assert.rejects(
+    conversar([agenteEscritor], "ola", { escrever }),
+    /Escrita bloqueada no modo leitura/,
+  );
+  assert.deepEqual(escritas, []);
+});
+
+test("modo escrita permite a escrita", async () => {
+  const { escritas, escrever } = escritaFalsa();
+  await conversar([agenteEscritor], "ola", { escrever, modo: "escrita" });
+  assert.deepEqual(escritas, ["a.txt"]);
+});
