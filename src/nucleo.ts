@@ -25,15 +25,22 @@ export interface Opcoes {
   escrever: Gravar;
   modo?: Modo;
   sinal?: AbortSignal;
+  // Chamada a cada mensagem, na hora em que ela entra na conversa.
+  registrar?: (mensagem: Mensagem) => void;
 }
 
 // Cada agente responde uma vez, em ordem, vendo as mensagens anteriores.
 export async function conversar(
   agentes: readonly Agente[],
   pedido: string,
-  { escrever, modo = "leitura", sinal = new AbortController().signal }: Opcoes,
+  { escrever, modo = "leitura", sinal = new AbortController().signal, registrar }: Opcoes,
 ): Promise<Mensagem[]> {
-  const mensagens: Mensagem[] = [{ autor: "dono", texto: pedido }];
+  const mensagens: Mensagem[] = [];
+  const adicionar = (mensagem: Mensagem) => {
+    mensagens.push(mensagem);
+    registrar?.(mensagem);
+  };
+  adicionar({ autor: "dono", texto: pedido });
 
   const pendentes: Promise<void>[] = [];
 
@@ -57,13 +64,15 @@ export async function conversar(
         escrever: escreverProtegido,
       });
       const texto = await comCancelamento(resposta, sinal);
-      mensagens.push({ autor: agente.nome, texto });
+      adicionar({ autor: agente.nome, texto });
     }
   } finally {
     // A conversa so encerra depois que nenhuma escrita iniciada esta em andamento.
     await Promise.allSettled(pendentes);
   }
 
+  // O cancelamento pode ter chegado enquanto as escritas terminavam.
+  sinal.throwIfAborted();
   return mensagens;
 }
 

@@ -102,6 +102,30 @@ test("cancelar durante uma escrita espera ela terminar e avisa pelo sinal", asyn
   await assert.rejects(conversa, { name: "AbortError" });
 });
 
+test("cancelar enquanto termina uma escrita solta nao conta como sucesso", async () => {
+  const controle = new AbortController();
+  let terminar!: () => void;
+  // Dispara a escrita e responde sem esperar por ela.
+  const apressado: Agente = {
+    nome: "apressado",
+    async responder({ escrever }) {
+      void escrever("a.txt", "oi");
+      return "pronto";
+    },
+  };
+
+  const conversa = conversar([apressado], "ola", {
+    escrever: () => new Promise<void>((resolve) => (terminar = resolve)),
+    modo: "escrita",
+    sinal: controle.signal,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  controle.abort();
+  terminar();
+
+  await assert.rejects(conversa, { name: "AbortError" });
+});
+
 test("modo leitura, que e o padrao, bloqueia a escrita", async () => {
   const { escritas, escrever } = escritaFalsa();
   await assert.rejects(
