@@ -71,6 +71,8 @@ export async function conversar(
     await Promise.allSettled(pendentes);
   }
 
+  // O cancelamento pode ter chegado enquanto as escritas terminavam.
+  sinal.throwIfAborted();
   return mensagens;
 }
 
