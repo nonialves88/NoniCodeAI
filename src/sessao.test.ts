@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
+import { setTimeout as esperar } from "node:timers/promises";
 import { abrirHistorico } from "./historico.js";
 import { Sessao, type Evento } from "./sessao.js";
 
@@ -13,7 +14,8 @@ function montar(t: TestContext, claude = "claude") {
   const historico = abrirHistorico(":memory:");
   t.after(() => {
     historico.fechar();
-    rmSync(pasta, { recursive: true, force: true });
+    // No Windows, a pasta pode seguir presa por um instante depois que os filhos do agente morrem.
+    rmSync(pasta, { recursive: true, force: true, maxRetries: 10 });
   });
   const eventos: Evento[] = [];
   const programas = { claude: falso(claude), gemini: falso("gemini") };
@@ -72,6 +74,23 @@ test("parar cancela, e enquanto responde nada mais muda", async (t) => {
   sessao.parar();
   assert.equal(await resposta, "cancelado");
   assert.equal(sessao.ocupada, false);
+});
+
+test("ao cancelar, so fica livre depois que o programa do agente morreu", async (t) => {
+  const { pasta, sessao } = montar(t, "preso");
+  sessao.usarPasta(pasta);
+  const resposta = sessao.enviar("oi");
+  let pid = 0;
+  while (!pid) {
+    await esperar(50);
+    try {
+      pid = Number(readFileSync(join(pasta, "comecou.txt"), "utf8"));
+    } catch {}
+  }
+
+  sessao.parar();
+  assert.equal(await resposta, "cancelado");
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
 });
 
 test("recusa pergunta vazia, sem pasta ou com pasta que sumiu", async (t) => {

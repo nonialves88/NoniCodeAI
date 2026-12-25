@@ -17,6 +17,6 @@ if (modo === "erro") {
 if (modo === "preso") {
   // Abre um neto que escreveria um arquivo se ninguem o encerrasse.
   spawn(process.execPath, ["-e", `setTimeout(() => require("node:fs").writeFileSync("neto.txt", "x"), 1500)`], { stdio: "ignore" });
-  writeFileSync("comecou.txt", "x");
+  writeFileSync("comecou.txt", String(process.pid));
   setInterval(() => {}, 1000);
 }

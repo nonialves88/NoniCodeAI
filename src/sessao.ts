@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { agenteClaude, agenteGemini, localizar, type Programas } from "./agentes.js";
 import type { Conversa, Historico } from "./historico.js";
-import { conversar, type Mensagem } from "./nucleo.js";
+import { conversar, type Agente, type Mensagem } from "./nucleo.js";
 
 export type Evento = { tipo: "chamando"; agente: string } | { tipo: "mensagem"; mensagem: Mensagem };
 
@@ -82,10 +82,21 @@ export class Sessao {
 
     const controle = new AbortController();
     this.#controle = controle;
+    // O nucleo nao espera quem foi cancelado; a sessao espera, para nada ficar rodando depois dela.
+    const respostas: Promise<string>[] = [];
+    const acompanhar = ({ nome, responder }: Agente): Agente => ({
+      nome,
+      responder(contexto) {
+        const resposta = responder(contexto);
+        respostas.push(resposta);
+        return resposta;
+      },
+    });
     try {
       const conversa = (this.#conversa ??= this.historico.novaConversa(pasta));
       const { claude, gemini } = this.programas;
-      await conversar([agenteClaude({ pasta, programa: claude }), agenteGemini({ pasta, programa: gemini })], pergunta, {
+      const agentes = [agenteClaude({ pasta, programa: claude }), agenteGemini({ pasta, programa: gemini })];
+      await conversar(agentes.map(acompanhar), pergunta, {
         sinal: controle.signal,
         anteriores: this.historico.ler(conversa.id),
         escrever: async () => {}, // nunca chamada: os agentes reais so leem
@@ -100,6 +111,7 @@ export class Sessao {
       if (controle.signal.aborted) return "cancelado";
       throw erro;
     } finally {
+      await Promise.allSettled(respostas);
       this.#controle = null;
     }
   }
