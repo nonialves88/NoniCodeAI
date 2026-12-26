@@ -905,6 +905,19 @@ index 7fe9aff2..a9b6cd73 100644
      }
      if let Some(cfg) = crate::dirs::config() {
          push_last(cfg);
+diff --git a/packages/desktop/apps/desktop/src/session/timeline/permission/mod.rs b/packages/desktop/apps/desktop/src/session/timeline/permission/mod.rs
+index eaa33f1d..4b0c0a1a 100644
+--- a/packages/desktop/apps/desktop/src/session/timeline/permission/mod.rs
++++ b/packages/desktop/apps/desktop/src/session/timeline/permission/mod.rs
+@@ -146,7 +146,7 @@ fn open_menu(s: &mut App, id: &str, server: &ServerKey, session: Option<&str>, t
+     use crate::popup::{Align, Item, Menu};
+     use opencode_i18n::t;
+     let menu = Menu::new(t!("rune.permission.options"))
+-        .item(Item::new("once", t!("ui.permission.allowOnce")))
++        .item(Item::new("always", t!("ui.permission.allowAlways")))
+         .above()
+         .align(Align::End)
+         .gap(6.0)
 diff --git a/packages/desktop/apps/desktop/src/shell/appearance/custom_themes.rs b/packages/desktop/apps/desktop/src/shell/appearance/custom_themes.rs
 index 258e95c6..c897e0ab 100644
 --- a/packages/desktop/apps/desktop/src/shell/appearance/custom_themes.rs
@@ -1165,6 +1178,33 @@ index e8d44561..fcc42f5b 100644
      ]
      .into_iter()
      .flatten()
+diff --git a/packages/desktop/crates/opencode-pickers/src/lib.rs b/packages/desktop/crates/opencode-pickers/src/lib.rs
+index 1a3ac86d..04aa541e 100644
+--- a/packages/desktop/crates/opencode-pickers/src/lib.rs
++++ b/packages/desktop/crates/opencode-pickers/src/lib.rs
+@@ -518,6 +518,8 @@ impl Pickers {
+                     })
+                     .map(pick)
+             })
++            // Sem escolha do dono, a equipe do JARVIS.
++            .or_else(|| cat.models.first_for_provider("jarvis").map(pick))
+             .or_else(|| match cat.provider_order.is_empty() {
+                 true => cat.models.iter().find(|m| !m.is_speed()).or_else(|| cat.models.first()).map(pick),
+                 false => cat.provider_order.iter().find_map(|p| cat.models.first_for_provider(p.as_str())).map(pick),
+diff --git a/packages/desktop/crates/session-view/src/dock/permission.rs b/packages/desktop/crates/session-view/src/dock/permission.rs
+index d9348eac..3566bae0 100644
+--- a/packages/desktop/crates/session-view/src/dock/permission.rs
++++ b/packages/desktop/crates/session-view/src/dock/permission.rs
+@@ -698,7 +698,8 @@ fn face_inner(s: &dyn face_ops::PermFaceOps, p: &Pal) -> Option<Vec<El>> {
+         let label = if automation.is_some() { t!("rune.permission.allowAutomation") } else { t!("ui.permission.allowOnce") };
+         answer("perm-once", label, Variant::Submit, "once")
+     } else {
+-        let main = answer("perm-always", t!("ui.permission.allowAlways"), Variant::Submit, "always");
++        // O clique direto vale uma vez so; "sempre" fica no menu da seta.
++        let main = answer("perm-once", t!("ui.permission.allowOnce"), Variant::Submit, "once");
+         let mut arrow = permission_split_arrow(p, live);
+         if live {
+             arrow = s.permission_menu(&id, arrow);
 diff --git a/packages/desktop/crates/win-install/src/product.rs b/packages/desktop/crates/win-install/src/product.rs
 index fed99099..3055be8e 100644
 --- a/packages/desktop/crates/win-install/src/product.rs

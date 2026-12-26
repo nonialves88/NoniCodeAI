@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { Programas } from "./agentes.js";
-import { remendo } from "./remendo.js";
+import { mostrar, remendo } from "./remendo.js";
 import { Jarvis, type Opcoes, type Pedaco } from "./modelo.js";
 
 interface Registro {
@@ -111,12 +111,24 @@ test("editar: nada muda no projeto, os outros revisam e sai um unico pedido de m
     patch,
     "*** Begin Patch\n*** Update File: frete.txt\n@@\n um\n-dois\n+DOIS\n MEU TRABALHO\n*** Add File: novo.txt\n+ola\n*** End Patch",
   );
+  assert.ok(fala.includes("```diff\nfrete.txt\n@@\n um\n-dois\n+DOIS\n MEU TRABALHO\nnovo.txt (novo)\n+ola\n```"), fala); // a janela nao mostra a mudanca no pedido
   assert.match(fala, /\*\*Gemini\*\*\n\nVEREDITO: aprovo[\s\S]*\*\*ChatGPT\*\*|\*\*ChatGPT\*\*[\s\S]*\*\*Gemini\*\*/);
   assert.equal(readFileSync(join(projeto, "frete.txt"), "utf8"), "um\ndois\nMEU TRABALHO\n");
   assert.equal(existsSync(join(projeto, "novo.txt")), false);
   const editor = chamados().find((c) => c.args.join(" ").includes("Edit,Write"));
   assert.notEqual(editor?.pasta, projeto);
   assert.deepEqual(readdirSync(join(base, "dados", "copias")).filter((n) => /^\d+$/.test(n)), []);
+});
+
+test("mudanca grande aparece cortada, com aviso, e nao volta para os agentes", async (t) => {
+  assert.match(mostrar("*** Begin Patch\n*** Add File: a.md\n" + "+```\n".repeat(900) + "*** End Patch"), /^Atenção: .*301 linhas.*\n\n````diff\na\.md \(novo\)\n/);
+  const { dizer, chamados } = montar(t);
+  const antes = { role: "assistant", content: [{ type: "text", text: "Pronto.\n\n**Para aprovar**\n\n````diff\n+SEGREDO\n````\n\nFim." }] };
+  const dono = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
+  await dizer([dono("mude"), antes, dono("@claude e agora?")]);
+  const visto = JSON.stringify(chamados());
+  assert.match(visto, /Pronto\./);
+  assert.doesNotMatch(visto, /SEGREDO/);
 });
 
 test("problema grave leva a uma correcao so, revisada de novo", async (t) => {

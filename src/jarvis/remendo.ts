@@ -47,3 +47,19 @@ export function remendo(trechos: readonly Trecho[]): string | null {
   }
   return ["*** Begin Patch", ...partes, "*** End Patch"].join("\n");
 }
+
+const MAX_LINHAS = 600;
+export const PARA_APROVAR = "**Para aprovar**";
+
+// O que vai ser aprovado, do jeito que aparece na conversa.
+export function mostrar(patch: string): string {
+  const linhas = patch
+    .split("\n")
+    .slice(1, -1)
+    .map((l) => l.replace(/^\*\*\* (Add|Update|Delete) File: (.+)$/, (_, tipo, nome) => nome + ({ Add: " (novo)", Delete: " (apagado)" }[tipo as string] ?? "")));
+  const visiveis = linhas.slice(0, MAX_LINHAS).join("\n");
+  const cerca = "`".repeat(Math.max(3, ...[...visiveis.matchAll(/`+/g)].map(([c]) => c.length + 1)));
+  const sobra = linhas.length - MAX_LINHAS;
+  const aviso = sobra > 0 ? `Atenção: a mudança é grande e ${sobra} linhas não aparecem abaixo.\n\n` : "";
+  return `${aviso}${cerca}diff\n${visiveis}\n${cerca}`;
+}

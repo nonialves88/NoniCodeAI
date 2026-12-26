@@ -6,6 +6,7 @@ import { chamar, localizar, type Fala, type Programas } from "./agentes.js";
 import { editar } from "./edicao.js";
 import { conduzir, EQUIPE, nomeDe, type Id } from "./equipe.js";
 import { Limites, POR_PEDIDO } from "./limites.js";
+import { mostrar, PARA_APROVAR } from "./remendo.js";
 
 export interface Lugares {
   projeto: string;
@@ -45,10 +46,14 @@ const semRecados = (texto: string) => texto.replace(/<(system-[a-z]+|background-
 export function falasDe(prompt: readonly Mensagem[]): Fala[] {
   return prompt.flatMap((m): Fala[] => {
     if (m.role !== "user" && m.role !== "assistant") return [];
-    const texto = m.role === "user" ? semRecados(textoDe(m)) : textoDe(m).trim();
+    const texto = m.role === "user" ? semRecados(textoDe(m)) : semMudanca(textoDe(m)).trim();
     return texto ? [{ autor: m.role === "user" ? "dono" : "equipe", texto }] : [];
   });
 }
+
+// A mudanca ja aprovada ou recusada nao precisa voltar para os agentes a cada pedido.
+const semMudanca = (texto: string) =>
+  texto.replace(/\*\*Para aprovar\*\*\n\n(Atenção: [^\n]*\n\n)?(`{3,})diff\n[\s\S]*?\n\2(?=\n|$)/g, "");
 
 const ler = (caminho: string) => {
   try {
@@ -196,6 +201,7 @@ export class Jarvis {
       const caminho = join(this.lugares.projeto, nome!);
       return { caminho, antes: ler(caminho) };
     });
+    escrever("text", `${PARA_APROVAR}\n\n${mostrar(patch)}`);
     const id = `jarvis-${Date.now()}`;
     const toolName = "patch";
     const input = JSON.stringify({ patchText: patch });
