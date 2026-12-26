@@ -26,6 +26,7 @@ Assert-Que (-not (Test-Path 'HKCU:\Software\Classes\opencode')) 'nao registrou o
 $dito = (& $comando --version | Out-String).Trim()
 Assert-Que ($dito -match [regex]::Escape($versao)) "comando nonicode responde: $dito"
 
+Get-Content $comando
 $janela = Start-Process "$raiz\opencode-desktop.exe" -PassThru
 Start-Sleep 25
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -41,8 +42,10 @@ Get-Process opencode-desktop, opencode-cli -ErrorAction SilentlyContinue | Stop-
 Start-Sleep 3
 
 Assert-Que ($item.QuietUninstallString -eq "`"$raiz\opencode-desktop.exe`" --uninstall --quiet") 'o Windows sabe desinstalar'
-Start-Process "$raiz\opencode-desktop.exe" -ArgumentList '--uninstall', '--quiet' -Wait
+Start-Process "$raiz\opencode-desktop.exe" -ArgumentList '--uninstall', '--quiet', '--log', "$Fotos\desinstalacao.log" -Wait
 for ($i = 0; $i -lt 30 -and ((Test-Path "$raiz\opencode-desktop.exe") -or (Test-Path $comando)); $i++) { Start-Sleep 1 }
+Get-Content "$Fotos\desinstalacao.log"
+if (Test-Path $comando) { Get-Content $comando }
 Assert-Que (-not (Test-Path "$raiz\opencode-desktop.exe")) 'desinstalou o programa'
 Assert-Que (-not (Test-Path $comando)) 'tirou o comando nonicode'
 foreach ($v in $vizinhos) { Assert-Que ((Get-Content $v) -eq 'intacto') "nao mexeu em $v" }
