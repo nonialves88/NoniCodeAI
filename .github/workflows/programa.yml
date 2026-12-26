@@ -94,3 +94,22 @@ jobs:
           name: NoniCodeAI-windows
           path: ${{ runner.temp }}/saida
           if-no-files-found: error
+
+  prova:
+    needs: desktop
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: NoniCodeAI-windows
+          path: ${{ runner.temp }}/pacote
+      - name: Instala, abre e desinstala
+        shell: pwsh
+        run: opencode/provar-instalador.ps1 -Pacote "$env:RUNNER_TEMP\pacote" -Fotos "$env:RUNNER_TEMP\fotos"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prova-do-instalador
+          path: ${{ runner.temp }}/fotos

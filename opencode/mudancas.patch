@@ -1206,7 +1206,7 @@ index d9348eac..3566bae0 100644
          if live {
              arrow = s.permission_menu(&id, arrow);
 diff --git a/packages/desktop/crates/win-install/src/product.rs b/packages/desktop/crates/win-install/src/product.rs
-index fed99099..3055be8e 100644
+index fed99099..d1af5271 100644
 --- a/packages/desktop/crates/win-install/src/product.rs
 +++ b/packages/desktop/crates/win-install/src/product.rs
 @@ -12,18 +12,18 @@ pub const EXE: &str = "opencode-desktop.exe";
@@ -1232,7 +1232,21 @@ index fed99099..3055be8e 100644
  
  /// The release channel `channel` names when it is an app of its own beside dev's: `stable` or
  /// `beta` (`electron-builder.config.ts`).
-@@ -189,14 +189,7 @@ impl Product {
+@@ -101,11 +101,8 @@ impl Product {
+             .unwrap_or_else(|| default_linux_id(channel))
+             .to_owned();
+         // Electron production and dev install under their app IDs (packages/desktop/resources/windows/installer.nsh).
+-        let folder = if id == STABLE_ID || id == DEV_ID {
+-            id.clone()
+-        } else {
+-            folder_of(name)
+-        };
++        // Pasta com o nome do pacote: "NoniCodeAI" e a pasta da versao 0.3.
++        let folder = if set(bundle_id).is_some() { id.clone() } else { folder_of(name) };
+         Product {
+             name: name.to_owned(),
+             folder,
+@@ -189,14 +186,7 @@ impl Product {
          let protected_data_dirs = Vec::new();
          let mut spec = ProductSpec::new(&self.name, &self.id, EXE, &self.version)
              .with_folder(&self.folder)
@@ -1248,7 +1262,7 @@ index fed99099..3055be8e 100644
              .with_scheme(&self.scheme)
              .with_companion_dll(DLL)
              .with_app_artifact("opencode", "desktop")
-@@ -204,10 +197,7 @@ impl Product {
+@@ -204,10 +194,7 @@ impl Product {
              .with_publisher(PUBLISHER)
              .with_homepage(HOMEPAGE)
              .with_accepted_artifacts(vec!["desktop-rune".to_owned(), "desktop".to_owned()])
@@ -1260,6 +1274,83 @@ index fed99099..3055be8e 100644
              .with_protected_data_dirs(protected_data_dirs);
          if self.id == LOCAL_ID {
              spec = spec.with_shortcut_basename(format!("{} (Local)", self.name));
+diff --git a/packages/desktop/crates/win-install/src/win/mod.rs b/packages/desktop/crates/win-install/src/win/mod.rs
+index 6710766c..45ddb269 100644
+--- a/packages/desktop/crates/win-install/src/win/mod.rs
++++ b/packages/desktop/crates/win-install/src/win/mod.rs
+@@ -15,6 +15,7 @@ use crate::{DEV_ID, DLL, EXE, LOCAL_ID, OPENCODE_SCHEME, Product, STABLE_ID};
+ 
+ mod electron;
+ mod location;
++mod terminal;
+ 
+ pub use location::InstallLocation;
+ pub use ru::folders::{documents, downloads, local_app_data, protected_folders, roaming_app_data};
+@@ -181,10 +182,11 @@ fn hand_back_legacy_scheme(p: &Product) -> Option<String> {
+ pub fn register(p: &Product, root: &Path, desktop_shortcut: bool) -> Result<Vec<String>, String> {
+     let spec = p.to_spec();
+     ru::register(&spec, root, desktop_shortcut)?;
+-    let done: Vec<String> = hand_back_legacy_scheme(p).into_iter().collect();
++    let mut done: Vec<String> = hand_back_legacy_scheme(p).into_iter().collect();
+     if !done.is_empty() {
+         ru::folders::associations_changed();
+     }
++    done.push(terminal::add(root).unwrap_or_else(|e| format!("comando nonicode não criado: {e}")));
+     Ok(done)
+ }
+ 
+@@ -303,6 +305,7 @@ pub fn unregister(p: &Product, root: &Path) -> Vec<String> {
+     {
+         done.extend(restore_opencode_if_missing());
+     }
++    done.extend(terminal::remove(root));
+     done.extend(hand_back_legacy_scheme(p));
+     ru::folders::associations_changed();
+     done
+diff --git a/packages/desktop/crates/win-install/src/win/terminal.rs b/packages/desktop/crates/win-install/src/win/terminal.rs
+new file mode 100644
+index 00000000..307cb3e4
+--- /dev/null
++++ b/packages/desktop/crates/win-install/src/win/terminal.rs
+@@ -0,0 +1,38 @@
++//! O comando `nonicode`: um .cmd numa pasta que ja esta no PATH do usuario, chamando o motor instalado.
++
++use std::path::{Path, PathBuf};
++
++const CLI: &str = "opencode-cli.exe";
++
++fn command_file() -> Option<PathBuf> {
++    Some(super::local_app_data()?.join(r"Microsoft\WindowsApps\nonicode.cmd"))
++}
++
++/// A pasta do usuario pode ter acento, que o cmd le errado: o caminho usa a variavel quando da.
++fn script(root: &Path) -> String {
++    let exe = root.join(CLI);
++    let shown = super::local_app_data()
++        .and_then(|base| exe.strip_prefix(base).ok().map(|rest| format!(r"%LOCALAPPDATA%\{}", rest.display())))
++        .unwrap_or_else(|| exe.display().to_string());
++    format!("@echo off\r\n\"{shown}\" %*\r\n")
++}
++
++pub(super) fn add(root: &Path) -> Result<String, String> {
++    if !root.join(CLI).is_file() {
++        return Err(format!("{CLI} não veio no pacote"));
++    }
++    let file = command_file().ok_or("sem a pasta do usuário")?;
++    if let Some(parent) = file.parent() {
++        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
++    }
++    std::fs::write(&file, script(root)).map_err(|e| format!("{}: {e}", file.display()))?;
++    Ok(format!("comando nonicode em {}", file.display()))
++}
++
++/// So apaga o comando que aponta para esta instalacao.
++pub(super) fn remove(root: &Path) -> Option<String> {
++    let file = command_file()?;
++    (std::fs::read_to_string(&file).ok()? == script(root)).then_some(())?;
++    std::fs::remove_file(&file).ok()?;
++    Some(format!("removido {}", file.display()))
++}
 diff --git a/packages/desktop/features/egg/src/input.rs b/packages/desktop/features/egg/src/input.rs
 index 5d1412c3..9d81664c 100644
 --- a/packages/desktop/features/egg/src/input.rs

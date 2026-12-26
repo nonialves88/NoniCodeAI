@@ -27,6 +27,12 @@ Para ligar ou desligar agentes, crie `jarvis.json` na pasta de configuracao (`%U
 O NoniCodeAI usa pastas proprias e convive com um OpenCode ja instalado. Os comandos `upgrade` e `uninstall` ficam
 desligados, porque mexeriam no outro programa.
 
+## Instalar no Windows
+
+Abra o `NoniCodeAI-0.4.0-instalar.exe`. Ele instala so para o seu usuario, sem pedir administrador: a janela fica no
+menu Iniciar e o comando `nonicode` no terminal. Como nao tem assinatura paga, o Windows pode avisar que o aplicativo
+nao e reconhecido.
+
 ## Montar
 
 O repositorio guarda so o que e nosso: o motor da equipe em `src/jarvis` e as mudancas em `opencode/mudancas.patch`.
