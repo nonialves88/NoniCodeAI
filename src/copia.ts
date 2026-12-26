@@ -174,7 +174,7 @@ export class Copias {
     if (lfs >= 0) throw new Error(`A mudança mexe em ${filtros[lfs - 2]}, que está no Git LFS, e isso ainda não é permitido.`);
 
     const numeros = lista((await this.#naCopia(id, ["diff", "--numstat", "-z", ...comum])).saida);
-    const arquivos = numeros.map((item) => {
+    const arquivos = numeros.map((item): Arquivo => {
       const [mais, menos, ...nome] = item.split("\t");
       const caminho = nome.join("\t");
       const letra = brutos[nomes.indexOf(caminho) * 2]?.at(-1);
