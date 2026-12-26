@@ -1,0 +1,117 @@
+name: programa
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["opencode/**", "src/jarvis/**", "src/processo.ts", "src/copia.ts", ".github/workflows/programa.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: programa-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_INCREMENTAL: "0"
+  OPENCODE_CHANNEL: latest
+
+jobs:
+  terminal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: node opencode/montar.mjs "$RUNNER_TEMP/programa"
+      - name: Compila o terminal (Windows e Linux)
+        working-directory: ${{ runner.temp }}/programa
+        run: |
+          export OPENCODE_VERSION=$(node -p "require('$GITHUB_WORKSPACE/opencode/base.json').versao")
+          bun install --frozen-lockfile
+          (cd packages/core && bun test test/nonicode-crlf.test.ts test/tool-patch.test.ts test/permission.test.ts)
+          (cd packages/util && bun test test/idioma.test.ts)
+          (cd packages/tui && bun test test/ui/cor-do-agente.test.ts)
+          cd packages/cli
+          OPENCODE_TARGET=windows-x64-baseline bun run script/build.ts --skip-web-ui
+          mkdir -p "$RUNNER_TEMP/saida"
+          find dist -name 'opencode.exe' -size +1M -exec cp {} "$RUNNER_TEMP/saida/nonicode.exe" \;
+          ls -la "$RUNNER_TEMP/saida"; test -s "$RUNNER_TEMP/saida/nonicode.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nonicode-terminal
+          path: ${{ runner.temp }}/saida
+          if-no-files-found: error
+
+  desktop:
+    needs: terminal
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with:
+          name: nonicode-terminal
+          path: ${{ runner.temp }}/terminal
+      - name: O terminal abre no Windows
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP\terminal\nonicode.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - run: node opencode/montar.mjs C:\n
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: C:\n\packages\desktop
+          cache-on-failure: true
+      - name: Compila o desktop e o instalador
+        working-directory: C:\n\packages\desktop
+        shell: pwsh
+        env:
+          OPENCODE_RUNE_BUILD_CHANNEL: stable
+          OPENCODE_RUNE_WINDOW_TITLE: NoniCodeAI
+          OPENCODE_RUNE_BUNDLE_ID: br.noni.nonicodeai
+          OPENCODE_RUNE_URL_SCHEME: nonicodeai
+          OPENCODE_RUNE_CLI_BIN: ${{ runner.temp }}\terminal\nonicode.exe
+        run: |
+          $versao = (Get-Content "$env:GITHUB_WORKSPACE\opencode\base.json" -Raw | ConvertFrom-Json).versao
+          $env:OPENCODE_RUNE_VERSION = $versao
+          $env:OPENCODE_CLI_VERSION = $versao
+          rustup toolchain install
+          bash apps/desktop/scripts/set-crate-version.sh "$($PWD.Path -replace '\\','/')" $versao
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          apps/installer/scripts/package.ps1 -Out "$env:RUNNER_TEMP\pacote" -Arch x64 -Profile release-thin -NoPgo
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\saida" | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\pacote\*-setup.exe" "$env:RUNNER_TEMP\saida\NoniCodeAI-$versao-instalar.exe"
+          Copy-Item "$env:RUNNER_TEMP\terminal\nonicode.exe" "$env:RUNNER_TEMP\saida\nonicode.exe"
+          Get-ChildItem "$env:RUNNER_TEMP\saida" | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_).Hash.ToLower(), $_.Name } | Set-Content "$env:RUNNER_TEMP\soma.txt"
+          Move-Item "$env:RUNNER_TEMP\soma.txt" "$env:RUNNER_TEMP\saida\SHA256SUMS.txt"
+          Get-Content "$env:RUNNER_TEMP\saida\SHA256SUMS.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NoniCodeAI-windows
+          path: ${{ runner.temp }}/saida
+          if-no-files-found: error
+
+  prova:
+    needs: desktop
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: NoniCodeAI-windows
+          path: ${{ runner.temp }}/pacote
+      - name: Instala, abre e desinstala
+        shell: pwsh
+        run: opencode/provar-instalador.ps1 -Pacote "$env:RUNNER_TEMP\pacote" -Fotos "$env:RUNNER_TEMP\fotos"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prova-do-instalador
+          path: ${{ runner.temp }}/fotos

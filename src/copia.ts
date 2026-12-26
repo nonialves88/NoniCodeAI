@@ -2,7 +2,7 @@
 // Cada conversa tem raiz/<id>/copia (o que o agente ve) e raiz/<id>/git (fora do alcance dele):
 // assim, nada do que ele escreve vira configuracao ou gancho que o git execute depois.
 import { execFile } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ambiente, noPath } from "./processo.js";
@@ -111,8 +111,8 @@ export class Copias {
     return () => trava.close();
   }
 
-  // Copia o ultimo commit do projeto. Devolve se havia mudanca sem commit, que fica de fora.
-  async criar(id: number, projeto: string, sinal: AbortSignal): Promise<{ sujo: boolean }> {
+  // Copia o ultimo commit do projeto. Devolve se havia mudanca sem commit, que fica de fora, a menos que se peca `comTrabalho`.
+  async criar(id: number, projeto: string, sinal: AbortSignal, comTrabalho?: (nome: string) => boolean): Promise<{ sujo: boolean }> {
     const { base, copia, git } = this.#lugar(id);
     const noProjeto = { pasta: projeto, sinal };
     const topo = await this.#git(["rev-parse", "--show-toplevel"], { ...noProjeto, aceita: [0, 128] });
@@ -139,6 +139,7 @@ export class Copias {
       rmSync(join(copia, ".git"));
       await this.#naCopia(id, ["remote", "remove", "origin"], { sinal });
       await this.#naCopia(id, ["checkout", "-q", "--detach", cabeca.saida.toString("utf8").trim()], { sinal });
+      if (sujo && comTrabalho) await this.#trazerTrabalho(id, projeto, comTrabalho, sinal);
       await this.#naCopia(id, ["update-ref", BASE, "HEAD"], { sinal });
       mkdirSync(join(git, "info"), { recursive: true });
       writeFileSync(join(git, "info", "exclude"), `/${DIFF}\n`);
@@ -147,6 +148,38 @@ export class Copias {
       throw erro;
     }
     return { sujo };
+  }
+
+  // Leva para a copia o que o dono ja mudou e ainda nao virou commit. O que o git ignora fica de fora.
+  async #trazerTrabalho(id: number, projeto: string, serve: (nome: string) => boolean, sinal: AbortSignal) {
+    const opcoes = { pasta: projeto, sinal };
+    const mudados = lista((await this.#git(["diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", "HEAD"], opcoes)).saida);
+    const novos = lista((await this.#git(["ls-files", "--others", "--exclude-standard", "-z"], opcoes)).saida);
+    for (const nome of [...mudados, ...novos.filter(serve)]) {
+      const destino = join(this.pasta(id), nome);
+      const dados = lstatSync(join(projeto, nome), { throwIfNoEntry: false });
+      if (!dados) rmSync(destino, { force: true });
+      else if (dados.isFile()) {
+        mkdirSync(dirname(destino), { recursive: true });
+        writeFileSync(destino, readFileSync(join(projeto, nome)));
+      }
+    }
+    await this.#naCopia(id, ["add", "-A"], { sinal });
+    await this.#naCopia(id, ["commit", "-q", "--no-verify", "--allow-empty", "-m", "trabalho"], { sinal });
+  }
+
+  // O diff de um arquivo com `contexto` linhas em volta, e o arquivo como estava antes.
+  async trecho(id: number, nome: string, contexto: number) {
+    const diff = await this.#naCopia(id, ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", `-U${contexto}`, BASE, "HEAD", "--", nome]);
+    const antes = await this.#naCopia(id, ["show", `${BASE}:${nome}`], { aceita: [0, 128] });
+    const linhas = (saida: Buffer) => saida.toString("utf8").split("\n");
+    const todas = linhas(diff.saida);
+    const inicio = todas.findIndex((l) => l.startsWith("@@ "));
+    return {
+      binario: todas.some((l) => l.startsWith("Binary files ")),
+      linhas: inicio < 0 ? [] : todas.slice(inicio),
+      antes: linhas(antes.saida).map((l) => l.replace(/\r$/, "")),
+    };
   }
 
   // Grava o que mudou desde a ultima gravacao. Devolve null se nada mudou.

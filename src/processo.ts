@@ -36,6 +36,7 @@ export interface Resultado {
   saida: string;
   erros: string;
   fim: "normal" | "cancelado" | "tempo" | "falhou";
+  codigo?: number | null;
 }
 
 function encerrar(filho: ChildProcess) {
@@ -63,6 +64,7 @@ export function rodar({ exe, args, entrada, pasta, sinal, tempoMs }: Pedido): Pr
     const filho = spawn(exe, args, { cwd: pasta, env: ambiente(), detached: !WINDOWS, windowsHide: true });
     let ultimo: NodeJS.Timeout | undefined;
     let acabou = false;
+    let codigo: number | null = null;
 
     const terminar = () => {
       if (acabou) return;
@@ -72,7 +74,7 @@ export function rodar({ exe, args, entrada, pasta, sinal, tempoMs }: Pedido): Pr
       sinal.removeEventListener("abort", cancelar);
       filho.stdout.destroy();
       filho.stderr.destroy();
-      pronto({ saida, erros, fim });
+      pronto({ saida, erros, fim, codigo });
     };
     const parar = (motivo: Resultado["fim"]) => {
       if (acabou || fim !== "normal") return;
@@ -96,7 +98,8 @@ export function rodar({ exe, args, entrada, pasta, sinal, tempoMs }: Pedido): Pr
       terminar();
     });
     // Se um filho esquecido segurar a saida aberta, 'close' nao vem: espera pouco e segue.
-    filho.on("exit", () => {
+    filho.on("exit", (saiu) => {
+      codigo = saiu;
       clearTimeout(ultimo);
       ultimo = setTimeout(terminar, 1500);
     });

@@ -1,0 +1,4 @@
+opencode/mudancas.patch text eol=lf
+opencode/patch.sh text eol=lf
+*.png binary
+*.ico binary
