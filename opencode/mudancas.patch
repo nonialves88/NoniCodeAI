@@ -11,6 +11,25 @@ index c2909eb8..04cdf160 100755
        OPENCODE_CHANNEL: `'${Script.channel}'`,
        OPENCODE_ARTIFACT: `'cli'`,
        ...(highlights ? { OPENCODE_RELEASE_HIGHLIGHTS: JSON.stringify(highlights) } : {}),
+diff --git a/packages/cli/src/commands/commands.ts b/packages/cli/src/commands/commands.ts
+index 3f928206..5a9cfcaf 100644
+--- a/packages/cli/src/commands/commands.ts
++++ b/packages/cli/src/commands/commands.ts
+@@ -71,12 +71,12 @@ const LoginParams = {
+ }
+ 
+ const Root = Spec.make(typeof OPENCODE_CLI_NAME === "string" ? OPENCODE_CLI_NAME : "opencode", {
+-  description: "OpenCode command line interface",
++  description: "NoniCodeAI: o OpenCode com o JARVIS dentro",
+   params: {
+     ...ServerParams,
+     ...PermissionParams,
+     directory: Argument.String("directory").pipe(
+-      Argument.withDescription("Directory to start OpenCode in"),
++      Argument.withDescription("Directory to start NoniCodeAI in"),
+       Argument.optional,
+     ),
+     continue: Flag.Boolean("continue").pipe(
 diff --git a/packages/cli/src/commands/handlers/uninstall.ts b/packages/cli/src/commands/handlers/uninstall.ts
 index 7f6393c8..6ba37ade 100644
 --- a/packages/cli/src/commands/handlers/uninstall.ts
@@ -928,7 +947,7 @@ index f55011ce..dfa2a086 100644
          el().key("first-launch-splash-stage")
 diff --git a/packages/desktop/apps/desktop/src/surfaces/marca.rs b/packages/desktop/apps/desktop/src/surfaces/marca.rs
 new file mode 100644
-index 00000000..1889fa81
+index 00000000..7a3da96b
 --- /dev/null
 +++ b/packages/desktop/apps/desktop/src/surfaces/marca.rs
 @@ -0,0 +1,95 @@
@@ -937,7 +956,7 @@ index 00000000..1889fa81
 +use std::sync::OnceLock;
 +
 +use opencode_ui::palette::Pal;
-+use rune::{Color, Direction, El, Path, Shape, canvas, col, el};
++use rune::{Color, Direction, El, Path, Shape, canvas, col, el, row};
 +
 +const LARGURA: f32 = 258.0;
 +const ALTURA: f32 = 42.0;
@@ -945,48 +964,48 @@ index 00000000..1889fa81
 +type Bloco = (f32, f32, f32, f32, bool, bool);
 +#[rustfmt::skip]
 +const BLOCOS: [Bloco; 42] = [
-+    (0.0, 6, 18.0, 6, false, false),
-+    (0.0, 12, 6.0, 24, false, false),
-+    (18.0, 12, 6.0, 24, false, false),
-+    (6.0, 18, 12.0, 18, true, false),
-+    (30.0, 6, 24.0, 6, false, false),
-+    (30.0, 12, 6.0, 24, false, false),
-+    (48.0, 12, 6.0, 24, false, false),
-+    (36.0, 30, 12.0, 6, false, false),
-+    (36.0, 18, 12.0, 12, true, false),
-+    (60.0, 6, 18.0, 6, false, false),
-+    (60.0, 12, 6.0, 24, false, false),
-+    (78.0, 12, 6.0, 24, false, false),
-+    (66.0, 18, 12.0, 18, true, false),
-+    (90.0, 0, 6.0, 4.2, false, false),
-+    (90.0, 6, 6.0, 30, false, false),
-+    (102.0, 6, 24.0, 6, false, true),
-+    (102.0, 12, 6.0, 18, false, true),
-+    (102.0, 30, 24.0, 6, false, true),
-+    (108.0, 18, 18.0, 12, true, true),
-+    (132.0, 6, 24.0, 6, false, true),
-+    (132.0, 12, 6.0, 24, false, true),
-+    (150.0, 12, 6.0, 24, false, true),
-+    (138.0, 30, 12.0, 6, false, true),
-+    (138.0, 18, 12.0, 12, true, true),
-+    (162.0, 6, 18.0, 6, false, true),
-+    (180.0, 0, 6.0, 36, false, true),
-+    (162.0, 12, 6.0, 24, false, true),
-+    (168.0, 30, 12.0, 6, false, true),
-+    (168.0, 18, 12.0, 12, true, true),
-+    (192.0, 6, 24.0, 6, false, true),
-+    (192.0, 12, 6.0, 24, false, true),
-+    (210.0, 12, 6.0, 12, false, true),
-+    (198.0, 18, 12.0, 6, false, true),
-+    (198.0, 30, 18.0, 6, false, true),
-+    (198.0, 24, 18.0, 6, true, true),
-+    (222.0, 6, 24.0, 6, false, true),
-+    (222.0, 12, 6.0, 24, false, true),
-+    (240.0, 12, 6.0, 24, false, true),
-+    (228.0, 18, 12.0, 6, false, true),
-+    (228.0, 24, 12.0, 12, true, true),
-+    (252.0, 0, 6.0, 4.2, false, true),
-+    (252.0, 6, 6.0, 30, false, true),
++    (0.0, 6.0, 18.0, 6.0, false, false),
++    (0.0, 12.0, 6.0, 24.0, false, false),
++    (18.0, 12.0, 6.0, 24.0, false, false),
++    (6.0, 18.0, 12.0, 18.0, true, false),
++    (30.0, 6.0, 24.0, 6.0, false, false),
++    (30.0, 12.0, 6.0, 24.0, false, false),
++    (48.0, 12.0, 6.0, 24.0, false, false),
++    (36.0, 30.0, 12.0, 6.0, false, false),
++    (36.0, 18.0, 12.0, 12.0, true, false),
++    (60.0, 6.0, 18.0, 6.0, false, false),
++    (60.0, 12.0, 6.0, 24.0, false, false),
++    (78.0, 12.0, 6.0, 24.0, false, false),
++    (66.0, 18.0, 12.0, 18.0, true, false),
++    (90.0, 0.0, 6.0, 4.2, false, false),
++    (90.0, 6.0, 6.0, 30.0, false, false),
++    (102.0, 6.0, 24.0, 6.0, false, true),
++    (102.0, 12.0, 6.0, 18.0, false, true),
++    (102.0, 30.0, 24.0, 6.0, false, true),
++    (108.0, 18.0, 18.0, 12.0, true, true),
++    (132.0, 6.0, 24.0, 6.0, false, true),
++    (132.0, 12.0, 6.0, 24.0, false, true),
++    (150.0, 12.0, 6.0, 24.0, false, true),
++    (138.0, 30.0, 12.0, 6.0, false, true),
++    (138.0, 18.0, 12.0, 12.0, true, true),
++    (162.0, 6.0, 18.0, 6.0, false, true),
++    (180.0, 0.0, 6.0, 36.0, false, true),
++    (162.0, 12.0, 6.0, 24.0, false, true),
++    (168.0, 30.0, 12.0, 6.0, false, true),
++    (168.0, 18.0, 12.0, 12.0, true, true),
++    (192.0, 6.0, 24.0, 6.0, false, true),
++    (192.0, 12.0, 6.0, 24.0, false, true),
++    (210.0, 12.0, 6.0, 12.0, false, true),
++    (198.0, 18.0, 12.0, 6.0, false, true),
++    (198.0, 30.0, 18.0, 6.0, false, true),
++    (198.0, 24.0, 18.0, 6.0, true, true),
++    (222.0, 6.0, 24.0, 6.0, false, true),
++    (222.0, 12.0, 6.0, 24.0, false, true),
++    (240.0, 12.0, 6.0, 24.0, false, true),
++    (228.0, 18.0, 12.0, 6.0, false, true),
++    (228.0, 24.0, 12.0, 12.0, true, true),
++    (252.0, 0.0, 6.0, 4.2, false, true),
++    (252.0, 6.0, 6.0, 30.0, false, true),
 +];
 +
 +/// "Noni Alves" na letra Mr Dafoe (SIL Open Font License), ja em contorno.
@@ -1024,8 +1043,8 @@ index 00000000..1889fa81
 +    let espaco = if painel > 0.0 { painel } else { 1280.0 } - 48.0;
 +    // Cada bloco cai em ponto inteiro, para o desenho nao borrar.
 +    let k = (0.62 * espaco.min(720.0) / (LARGURA / 3.0)).floor().max(2.0) / 3.0;
-+    let blocos = col().key("marca").w_full().center_x().gap(18.0);
-+    blocos.child(nome(p, LARGURA * k)).child(assinatura(p, 46.0))
++    let meio = |filho: El| row().w_full().justify_center().child(filho);
++    col().key("marca").w_full().gap(18.0).child(meio(nome(p, LARGURA * k))).child(meio(assinatura(p, 46.0)))
 +}
 diff --git a/packages/desktop/apps/desktop/src/surfaces/mod.rs b/packages/desktop/apps/desktop/src/surfaces/mod.rs
 index 7887df0d..37b25171 100644
@@ -1328,6 +1347,19 @@ index 0bf3bf4a..01726dc6 100644
            </box>
          </Show>
        </box>
+diff --git a/packages/tui/src/component/prompt/index.tsx b/packages/tui/src/component/prompt/index.tsx
+index bf174dbf..cfd8ce65 100644
+--- a/packages/tui/src/component/prompt/index.tsx
++++ b/packages/tui/src/component/prompt/index.tsx
+@@ -1822,7 +1822,7 @@ export function Prompt(props: PromptProps) {
+         return `Run a command… "${shell()[store.placeholder % shell().length]}"`
+       }
+       if (!list().length) return undefined
+-      return `Ask anything… "${list()[store.placeholder % list().length]}"`
++      return `Peça à equipe… "${list()[store.placeholder % list().length]}"`
+     })()
+     if (!value) return undefined
+     const width = dimensions().width < 44 ? dimensions().width - 5 : Math.min(75, dimensions().width - 4) - 5
 diff --git a/packages/tui/src/context/theme.tsx b/packages/tui/src/context/theme.tsx
 index 078e0266..623bceed 100644
 --- a/packages/tui/src/context/theme.tsx
@@ -1350,6 +1382,40 @@ index 078e0266..623bceed 100644
            if (store.active === theme) return
            setStore("active", theme)
            if (theme === "system") refreshPalette()
+diff --git a/packages/tui/src/feature-plugins/sidebar/footer.tsx b/packages/tui/src/feature-plugins/sidebar/footer.tsx
+index c638bf7d..e84a7564 100644
+--- a/packages/tui/src/feature-plugins/sidebar/footer.tsx
++++ b/packages/tui/src/feature-plugins/sidebar/footer.tsx
+@@ -40,7 +40,7 @@ export function SidebarOnboarding(props: { context: Plugin.Context; sessionID: s
+         <box flexGrow={1} gap={1}>
+           <box flexDirection="row" justifyContent="space-between">
+             <text fg={props.context.theme.text.base}>
+-              <b>Getting started</b>
++              <b>Sua equipe</b>
+             </text>
+             <text
+               id="sidebar.footer.getting-started.dismiss"
+@@ -54,9 +54,9 @@ export function SidebarOnboarding(props: { context: Plugin.Context; sessionID: s
+               ✕
+             </text>
+           </box>
+-          <text fg={props.context.theme.text.muted}>OpenCode includes free models so you can start immediately.</text>
++          <text fg={props.context.theme.text.muted}>O JARVIS usa os agentes que você já tem logados neste computador.</text>
+           <text fg={props.context.theme.text.muted}>
+-            Connect from 75+ providers to use other models, including Claude, GPT, Gemini etc
++            Fale com um só usando @claude, @gemini ou @chatgpt. Para usar outro modelo, conecte um provedor.
+           </text>
+           <box
+             id="sidebar.footer.getting-started.connect"
+@@ -65,7 +65,7 @@ export function SidebarOnboarding(props: { context: Plugin.Context; sessionID: s
+             justifyContent="space-between"
+             onMouseUp={() => props.context.keymap.dispatch("provider.connect")}
+           >
+-            <text fg={props.context.theme.text.base}>Connect provider</text>
++            <text fg={props.context.theme.text.base}>Outro provedor</text>
+             <text fg={props.context.theme.text.muted}>/connect</text>
+           </box>
+         </box>
 diff --git a/packages/tui/src/logo.ts b/packages/tui/src/logo.ts
 index 8c570fb9..f020f491 100644
 --- a/packages/tui/src/logo.ts
