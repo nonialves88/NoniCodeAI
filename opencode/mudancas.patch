@@ -879,6 +879,23 @@ index 5e3819a9..1927c7d3 100644
 +  }
 +}
 \ No newline at end of file
+diff --git a/packages/desktop/apps/desktop/src/lib.rs b/packages/desktop/apps/desktop/src/lib.rs
+index 04a9aed7..196976cb 100644
+--- a/packages/desktop/apps/desktop/src/lib.rs
++++ b/packages/desktop/apps/desktop/src/lib.rs
+@@ -525,7 +525,11 @@ pub fn run_native() {
+     }
+     // Before anything else starts: an update helper exits here before runtime/feature init.
+     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+-    updater::apply::run_if_asked();
++    // A desinstalacao e do `install::run_if_asked`, abaixo: a do atualizador encerra antes dela e
++    // deixaria o comando `nonicode` para tras.
++    if !(cfg!(windows) && std::env::args().nth(1).is_some_and(|a| a.starts_with("--uninstall"))) {
++        updater::apply::run_if_asked();
++    }
+     #[cfg(target_os = "linux")]
+     rune::handoff::exit_after_appimage_install_if_asked();
+     // Configure mimalloc on Linux before any `run_native` helper allocates on the main thread so
 diff --git a/packages/desktop/apps/desktop/src/plugin_host/runtime/sources.rs b/packages/desktop/apps/desktop/src/plugin_host/runtime/sources.rs
 index 6a2c4096..4a009418 100644
 --- a/packages/desktop/apps/desktop/src/plugin_host/runtime/sources.rs
@@ -1399,6 +1416,19 @@ index e710fc38..ce9f961d 100644
      let face = |family: Family| {
          let mut t = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
          t.family = family;
+diff --git a/packages/desktop/features/settings/src/types.rs b/packages/desktop/features/settings/src/types.rs
+index 7a05a9f5..5a68474e 100644
+--- a/packages/desktop/features/settings/src/types.rs
++++ b/packages/desktop/features/settings/src/types.rs
+@@ -31,7 +31,7 @@ named_enum! {
+         System => "system", "theme.scheme.system",
+         Light => "light", "theme.scheme.light",
+         Dark => "dark", "theme.scheme.dark",
+-    } default_str System
++    } default_str Dark
+ }
+ 
+ impl Scheme {
 diff --git a/packages/desktop/features/updater/src/config.rs b/packages/desktop/features/updater/src/config.rs
 index a84c5bba..0f01c2b4 100644
 --- a/packages/desktop/features/updater/src/config.rs
