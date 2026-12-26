@@ -1,7 +1,7 @@
 # NoniCodeAI
 
-Conversa com o Claude Code e o Gemini CLI sobre um projeto, numa janela ou no terminal. Por enquanto so le:
-nenhum dos dois altera arquivos.
+Conversa com o Claude Code e o Gemini CLI sobre um projeto, numa janela ou no terminal, e edita o codigo com a
+sua aprovacao.
 
 ## Instalar no Windows
 
@@ -15,6 +15,20 @@ assinatura paga, o Windows pode avisar que o aplicativo nao e reconhecido.
   Com `--continuar`, retoma a ultima conversa daquela pasta.
 
 As conversas dos dois ficam em `%APPDATA%\NoniCodeAI\historico.db`. Desinstalar nao apaga esse arquivo.
+
+## Editar o codigo
+
+O projeto precisa usar git e ter pelo menos um commit. Escolha **Editar** na janela, ou use `/editar <pedido>` no terminal.
+
+1. O Claude edita uma copia do ultimo commit. Ele nao tem terminal nem alcanca o projeto.
+2. O Gemini revisa. O comentario dele e so opiniao.
+3. Voce ve o que mudou e escolhe **Aplicar**, **Pedir ajuste** ou **Descartar**.
+
+Aplicar muda os arquivos na hora, sem commit, e e tudo ou nada: se voce mexeu nos mesmos trechos, nada e alterado.
+**Desfazer** volta a ultima mudanca aplicada na conversa. O programa nao roda os testes do projeto.
+
+No terminal: `/ver`, `/aplicar`, `/ajustar <pedido>`, `/descartar` e `/desfazer`.
+As copias ficam em `%LOCALAPPDATA%\NoniCodeAI\copias` ate voce aplicar ou descartar.
 
 ## Desenvolver
 
@@ -37,6 +51,7 @@ npm run perguntar -- "o que este projeto faz?"
 npm run perguntar -- --continuar "e qual parte e a mais fragil?"   # retoma a ultima conversa
 npm run perguntar -- --pasta ../outro-projeto "resuma o codigo"
 npm run provar   # gasta uma chamada de cada: confere que nenhum consegue criar arquivo
+npm run provar-edicao   # gasta uma de cada: confere que o Claude so edita a copia, e aplica e desfaz
 ```
 
 A trava de escrita do nucleo nao alcanca programa externo: quem impede sao as opcoes de cada um.

@@ -1,6 +1,7 @@
 // Abre um programa sem shell, com ambiente minimo, e garante que ele e os filhos dele parem.
 import { spawn, type ChildProcess } from "node:child_process";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
 
 const PERMITIDAS = new Set([
   "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "TEMP", "TMP", "HOME", "USERPROFILE",
@@ -9,6 +10,18 @@ const PERMITIDAS = new Set([
 ]);
 const MAX_SAIDA = 8 * 1024 * 1024;
 const WINDOWS = process.platform === "win32";
+
+// So o que os programas precisam para funcionar: chaves e tokens do ambiente nao vao junto.
+export function ambiente(): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(process.env).filter(([nome]) => PERMITIDAS.has(nome.toUpperCase())));
+}
+
+// So por caminho completo: um nome solto seria procurado tambem na pasta do projeto lido.
+export function noPath(nome: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  const path = Object.entries(env).find(([chave]) => chave.toUpperCase() === "PATH")?.[1] ?? "";
+  const pastas = path.split(delimiter).filter((pasta) => isAbsolute(pasta));
+  return pastas.map((pasta) => join(pasta, nome)).find((caminho) => existsSync(caminho)) ?? null;
+}
 
 export interface Pedido {
   exe: string;
@@ -47,10 +60,7 @@ export function rodar({ exe, args, entrada, pasta, sinal, tempoMs }: Pedido): Pr
     let fim: Resultado["fim"] = "normal";
     if (sinal.aborted) return pronto({ saida, erros, fim: "cancelado" });
 
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(([nome]) => PERMITIDAS.has(nome.toUpperCase())),
-    );
-    const filho = spawn(exe, args, { cwd: pasta, env, detached: !WINDOWS, windowsHide: true });
+    const filho = spawn(exe, args, { cwd: pasta, env: ambiente(), detached: !WINDOWS, windowsHide: true });
     let ultimo: NodeJS.Timeout | undefined;
     let acabou = false;
 

@@ -1,6 +1,6 @@
 # Fase 2: edição de código com aprovação
 
-**Situação:** aguardando a aprovação do dono.
+**Situação:** desenho aprovado pelo dono em 25/12/2026.
 
 ## Para quê
 
