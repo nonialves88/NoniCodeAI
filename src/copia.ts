@@ -9,6 +9,7 @@ import { ambiente, noPath } from "./processo.js";
 
 export interface Arquivo {
   nome: string;
+  tipo: "novo" | "mudado" | "apagado";
   mais: number;
   menos: number;
   atencao: boolean; // pode fazer um programa rodar comandos sozinho
@@ -176,7 +177,9 @@ export class Copias {
     const arquivos = numeros.map((item) => {
       const [mais, menos, ...nome] = item.split("\t");
       const caminho = nome.join("\t");
-      return { nome: caminho, mais: Number(mais) || 0, menos: Number(menos) || 0, atencao: ATENCAO.test(caminho) };
+      const letra = brutos[nomes.indexOf(caminho) * 2]?.at(-1);
+      const tipo = letra === "A" ? "novo" : letra === "D" ? "apagado" : "mudado";
+      return { nome: caminho, tipo, mais: Number(mais) || 0, menos: Number(menos) || 0, atencao: ATENCAO.test(caminho) };
     });
     const formato = ["--binary", "--full-index", "--no-color", "-U3", "--src-prefix=a/", "--dst-prefix=b/"];
     const diff = (await this.#naCopia(id, ["diff", ...formato, ...comum])).saida;
@@ -202,12 +205,22 @@ export class Copias {
 
   // Leva a mudanca aos arquivos do projeto, ou a desfaz. E tudo ou nada, sem commit.
   async entregar(projeto: string, { diff, arquivos }: Mudanca, desfazer = false) {
-    const antes = arquivos.map(({ nome }) => ({ caminho: join(projeto, nome), bytes: lerSeExiste(join(projeto, nome)) }));
+    const antes = arquivos.map((arquivo) => {
+      const caminho = join(projeto, arquivo.nome);
+      return { ...arquivo, caminho, bytes: lerSeExiste(caminho) };
+    });
     const args = ["apply", "--whitespace=nowarn", "--no-ignore-whitespace", ...(desfazer ? ["-R"] : []), "-"];
     try {
       await this.#git(args, { pasta: projeto, entrada: diff });
+      // No Windows, o git pode dizer que deu certo sem ter gravado um dos arquivos.
+      for (const { nome, tipo, mais, menos, caminho, bytes } of antes) {
+        const agora = lerSeExiste(caminho);
+        const deveExistir = tipo !== (desfazer ? "novo" : "apagado");
+        const igual = tipo === "mudado" && mais + menos > 0 && agora !== null && bytes?.equals(agora);
+        if ((agora !== null) !== deveExistir || igual) throw new Error(`O git não gravou ${nome}.`);
+      }
     } catch (erro) {
-      // O git confere tudo antes de gravar, mas pode parar no meio se um arquivo estiver preso por outro programa.
+      // O git confere antes de gravar, mas pode parar no meio se um arquivo estiver preso por outro programa.
       for (const { caminho, bytes } of antes) {
         const agora = lerSeExiste(caminho);
         if (bytes === null ? agora === null : agora?.equals(bytes)) continue;
@@ -222,7 +235,7 @@ export class Copias {
       const oque = desfazer ? "desfazer" : "aplicar";
       throw new Error(
         culpados.length
-          ? `Não deu para ${oque}: o projeto mudou nos mesmos trechos de ${culpados.join(", ")}. Nada foi alterado.`
+          ? `Não deu para ${oque}: o projeto mudou nos mesmos pontos de ${culpados.join(", ")}. Nada foi alterado.`
           : `Não deu para ${oque}, e nada foi alterado. ${texto}`,
       );
     }

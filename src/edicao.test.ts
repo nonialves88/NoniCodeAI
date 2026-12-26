@@ -53,9 +53,9 @@ test("editar so mexe na copia; aplicar muda o projeto sem commit; desfazer volta
   assert.equal(existsSync(join(projeto, "novo")), false);
   const { pendente } = sessao.mudanca;
   assert.deepEqual(pendente?.arquivos, [
-    { nome: "a.txt", mais: 1, menos: 1, atencao: false },
-    { nome: "b.txt", mais: 0, menos: 1, atencao: false },
-    { nome: "novo/n.txt", mais: 1, menos: 0, atencao: false },
+    { nome: "a.txt", tipo: "mudado", mais: 1, menos: 1, atencao: false },
+    { nome: "b.txt", tipo: "apagado", mais: 0, menos: 1, atencao: false },
+    { nome: "novo/n.txt", tipo: "novo", mais: 1, menos: 0, atencao: false },
   ]);
   assert.equal(pendente?.revisada, true);
   assert.match(sessao.verArquivo("a.txt"), /^-dois\n\+DOIS$/m);
