@@ -15,6 +15,10 @@ New-Item -ItemType Directory -Force $Fotos | Out-Null
 $vizinhos = "$env:LOCALAPPDATA\Programs\nonicodeai\antigo.txt", "$env:LOCALAPPDATA\Programs\ai.opencode.desktop\OpenCode.exe"
 foreach ($v in $vizinhos) { New-Item -ItemType Directory -Force (Split-Path $v) | Out-Null; Set-Content $v 'intacto' }
 
+# O OpenCode costuma estar aberto, com a porta dele ocupada.
+$openCode = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 28894)
+$openCode.Start()
+
 $p = Start-Process "$Pacote\NoniCodeAI-$versao-instalar.exe" -ArgumentList '--silent', '--log', "$Fotos\instalacao.log" -Wait -PassThru
 Get-Content "$Fotos\instalacao.log"
 Assert-Que ($p.ExitCode -eq 0) 'instalou sem erro'
@@ -25,6 +29,9 @@ Assert-Que ($item.DisplayVersion -eq $versao) 'aparece em Aplicativos com a vers
 Assert-Que (-not (Test-Path 'HKCU:\Software\Classes\opencode')) 'nao registrou o endereco opencode://'
 $dito = (& $comando --version | Out-String).Trim()
 Assert-Que ($dito -match [regex]::Escape($versao)) "comando nonicode responde: $dito"
+
+$modelos = (& $comando models | Out-String)
+Assert-Que ($modelos -match 'jarvis') 'o motor sobe com a porta do OpenCode ocupada e oferece o JARVIS'
 
 Get-Content $comando
 $janela = Start-Process "$raiz\opencode-desktop.exe" -PassThru

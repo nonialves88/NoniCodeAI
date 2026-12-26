@@ -1,3 +1,21 @@
+diff --git a/packages/cli-rs/crates/local/src/channel.rs b/packages/cli-rs/crates/local/src/channel.rs
+index b4811665..605fe5f5 100644
+--- a/packages/cli-rs/crates/local/src/channel.rs
++++ b/packages/cli-rs/crates/local/src/channel.rs
+@@ -91,10 +91,11 @@ pub fn default_port(channel: &str, windows: bool) -> u16 {
+ 
+ fn channel_port(channel: &str) -> u16 {
+     if shared(channel) {
+-        return 0xc0de;
++        // Porta do NoniCodeAI: a do OpenCode e 0xc0de, e os dois podem estar abertos juntos.
++        return 0xc0da;
+     }
+     if channel == "local" {
+-        return 0xc0df;
++        return 0xc0db;
+     }
+     let prefix = u32::from_str_radix(&lock::hash(channel)[..8], 16).expect("sha1 hex");
+     (10_000 + prefix % 50_000) as u16
 diff --git a/packages/cli/script/build.ts b/packages/cli/script/build.ts
 index c2909eb8..04cdf160 100755
 --- a/packages/cli/script/build.ts
@@ -56,6 +74,29 @@ index b29b5930..73532ed1 100644
        intro("Upgrade")
        const updater = yield* Updater.Service
        const method = Option.getOrUndefined(input.method) ?? (yield* updater.method())
+diff --git a/packages/cli/src/services/service-config.ts b/packages/cli/src/services/service-config.ts
+index b55809dc..141baf49 100644
+--- a/packages/cli/src/services/service-config.ts
++++ b/packages/cli/src/services/service-config.ts
+@@ -71,14 +71,15 @@ export function defaultPort(channel = OPENCODE_CHANNEL, platform = process.platf
+   // Windows hands out 0xC000-0xFFFF for outgoing connections, Hyper-V and WinNAT reserve blocks of that range at boot,
+   // and WSL mirrored networking reserves a 4096-port block that usually covers 44620-48715. A reserved port fails as in
+   // use while nothing listens on it. Moving into the 0x7000 block, below 32768, avoids all of them and keeps the low
+-  // 12 bits: 0xC0DE becomes 0x70DE.
++  // 12 bits: 0xC0DA becomes 0x70DA.
+   if (platform === "win32" && port >= 0x8000) return 0x7000 | (port & 0xfff)
+   return port
+ }
+ 
+ function channelPort(channel: string) {
+-  if (channel === "latest" || channel === "dev" || channel === "beta" || channel === "next") return 0xc0de
+-  if (channel === "local") return 0xc0df
++  // Porta do NoniCodeAI: a do OpenCode e 0xc0de, e os dois podem estar abertos juntos.
++  if (channel === "latest" || channel === "dev" || channel === "beta" || channel === "next") return 0xc0da
++  if (channel === "local") return 0xc0db
+   return 10_000 + (Number.parseInt(Hash.fast(channel).slice(0, 8), 16) % 50_000)
+ }
+ 
 diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/updater.ts
 index 13b18f76..1b8efed9 100644
 --- a/packages/cli/src/services/updater.ts
@@ -70,6 +111,40 @@ index 13b18f76..1b8efed9 100644
        yield* Effect.logInfo("update check skipped", {
          reason: OPENCODE_LOCAL ? "local-install" : "disabled",
          version: OPENCODE_VERSION,
+diff --git a/packages/cli/test/service.test.ts b/packages/cli/test/service.test.ts
+index c4668750..2735141b 100644
+--- a/packages/cli/test/service.test.ts
++++ b/packages/cli/test/service.test.ts
+@@ -23,20 +23,20 @@ import { testEffect } from "../../core/test/lib/effect"
+ const it = testEffect(NodeFileSystem.layer)
+ 
+ test("managed service ports are stable per installation channel", () => {
+-  expect(ServiceConfig.defaultPort("latest", "linux")).toBe(0xc0de)
+-  expect(ServiceConfig.defaultPort("dev", "linux")).toBe(0xc0de)
+-  expect(ServiceConfig.defaultPort("beta", "linux")).toBe(0xc0de)
+-  expect(ServiceConfig.defaultPort("next", "linux")).toBe(0xc0de)
+-  expect(ServiceConfig.defaultPort("local", "linux")).toBe(0xc0df)
+-  expect(ServiceConfig.defaultPort("latest", "darwin")).toBe(0xc0de)
++  expect(ServiceConfig.defaultPort("latest", "linux")).toBe(0xc0da)
++  expect(ServiceConfig.defaultPort("dev", "linux")).toBe(0xc0da)
++  expect(ServiceConfig.defaultPort("beta", "linux")).toBe(0xc0da)
++  expect(ServiceConfig.defaultPort("next", "linux")).toBe(0xc0da)
++  expect(ServiceConfig.defaultPort("local", "linux")).toBe(0xc0db)
++  expect(ServiceConfig.defaultPort("latest", "darwin")).toBe(0xc0da)
+   expect(ServiceConfig.defaultPort("preview-a", "linux")).toBe(ServiceConfig.defaultPort("preview-a", "linux"))
+   expect(ServiceConfig.defaultPort("preview-a", "linux")).not.toBe(ServiceConfig.defaultPort("preview-b", "linux"))
+ })
+ 
+ test("managed service ports on Windows stay below the ranges Windows and WSL reserve", () => {
+-  expect(ServiceConfig.defaultPort("latest", "win32")).toBe(0x70de)
+-  expect(ServiceConfig.defaultPort("dev", "win32")).toBe(0x70de)
+-  expect(ServiceConfig.defaultPort("local", "win32")).toBe(0x70df)
++  expect(ServiceConfig.defaultPort("latest", "win32")).toBe(0x70da)
++  expect(ServiceConfig.defaultPort("dev", "win32")).toBe(0x70da)
++  expect(ServiceConfig.defaultPort("local", "win32")).toBe(0x70db)
+   const ports = Array.from({ length: 200 }, (_, index) => ({
+     windows: ServiceConfig.defaultPort(`preview-${index}`, "win32"),
+     linux: ServiceConfig.defaultPort(`preview-${index}`, "linux"),
 diff --git a/packages/core/src/flag/resolve.ts b/packages/core/src/flag/resolve.ts
 index c739491b..126537c0 100644
 --- a/packages/core/src/flag/resolve.ts
