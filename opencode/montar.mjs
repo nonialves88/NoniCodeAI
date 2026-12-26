@@ -36,7 +36,7 @@ for (const pasta of readdirSync(idiomas, { withFileTypes: true })) {
     if (!nome.endsWith(".json")) continue;
     const caminho = join(idiomas, pasta.name, nome);
     const antes = readFileSync(caminho, "utf8");
-    const depois = antes.replace(/OpenCode(?! (Go|Console|Free|Zen)\b)/g, "NoniCodeAI");
+    const depois = antes.replace(/(?<![A-Za-z.])OpenCode(?! (Go|Console|Free|Zen)\b)/g, "NoniCodeAI");
     if (depois !== antes) writeFileSync(caminho, depois);
   }
 }
