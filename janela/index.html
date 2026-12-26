@@ -15,9 +15,14 @@
     <main>
       <header>
         <button id="pasta" type="button" title="Trocar a pasta do projeto">Escolher pasta</button>
-        <span>Só leitura</span>
+        <fieldset id="modo">
+          <legend>Modo</legend>
+          <label><input type="radio" name="modo" value="conversar" checked />Conversar</label>
+          <label><input type="radio" name="modo" value="editar" />Editar</label>
+        </fieldset>
       </header>
       <section id="falas" aria-live="polite" tabindex="0" aria-label="Conversa"></section>
+      <section id="mudanca" aria-label="Mudança no código" hidden></section>
       <p id="aviso" role="status"></p>
       <form id="envio">
         <textarea id="pergunta" rows="2" aria-label="Pergunta" placeholder="Pergunte sobre o projeto"></textarea>

@@ -1,7 +1,7 @@
 import { desenhar } from "./marcacao.js";
 
 const $ = (id) => document.getElementById(id);
-const NOMES = { dono: "Você", claude: "Claude", gemini: "Gemini" };
+const NOMES = { dono: "Você", claude: "Claude", gemini: "Gemini", nonicode: "NoniCodeAI" };
 const nome = (autor) => NOMES[autor] ?? autor;
 const programa = window.nonicode;
 let ocupada = false;
@@ -39,33 +39,125 @@ function mostrarConversa(mensagens, pasta) {
   const vazio = document.createElement("p");
   vazio.className = "vazio";
   vazio.textContent = pasta
-    ? "O Claude responde primeiro. O Gemini responde depois, vendo a resposta dele. Nenhum dos dois altera arquivos."
+    ? "O Claude responde primeiro. O Gemini responde depois, vendo a resposta dele. Em Editar, o Claude muda uma cópia, e nada chega ao projeto antes de você aplicar."
     : "Escolha a pasta do projeto para começar.";
   $("falas").append(vazio);
 }
 
-function atualizar({ pasta, conversaId, conversas, erro }) {
+const criar = (nome, texto, classe = "") => Object.assign(document.createElement(nome), { textContent: texto, className: classe });
+
+function botao(texto, fazer, classe) {
+  const novo = criar("button", texto, classe);
+  novo.type = "button";
+  novo.addEventListener("click", fazer);
+  return novo;
+}
+
+const editando = () => document.querySelector('input[name="modo"]:checked').value === "editar";
+
+function escolherModo(modo) {
+  document.querySelector(`input[name="modo"][value="${modo}"]`).checked = true;
+  explicarModo();
+}
+
+let temPendente = false;
+function explicarModo() {
+  $("enviar").textContent = !editando() ? "Enviar" : temPendente ? "Ajustar" : "Editar";
+  $("pergunta").placeholder = !editando()
+    ? "Pergunte sobre o projeto"
+    : temPendente
+      ? "Diga o que falta ajustar na mudança"
+      : "Diga o que mudar no projeto";
+}
+
+async function decidir(acao) {
+  ocupar(true);
+  $("parar").hidden = true;
+  const estado = await acao();
+  ocupar(false);
+  if (!estado.erro) escolherModo("conversar");
+  atualizar(estado);
+}
+
+function linhasDoArquivo(texto) {
+  const pre = document.createElement("pre");
+  for (const linha of texto.replace(/\n$/, "").split("\n")) {
+    const tipo = { "+": "entra", "-": "sai", "@": "onde" }[linha[0]] ?? "";
+    pre.append(criar("span", `${linha}\n`, tipo));
+  }
+  return pre;
+}
+
+function mostrarArquivo({ nome: caminho, mais, menos, atencao }) {
+  const item = document.createElement("details");
+  const resumo = document.createElement("summary");
+  resumo.append(criar("span", caminho, "caminho"), criar("span", `+${mais}`, "entra"), criar("span", `−${menos}`, "sai"));
+  if (atencao) resumo.append(criar("strong", "Pode rodar comandos sozinho", "atencao"));
+  item.append(resumo);
+  item.addEventListener("toggle", async () => {
+    if (!item.open || item.querySelector("pre")) return;
+    const { resultado, erro } = await programa.verArquivo(caminho);
+    if (!item.querySelector("pre")) item.append(linhasDoArquivo(resultado ?? erro));
+  });
+  return item;
+}
+
+function mostrarMudanca({ pendente, aplicada }) {
+  temPendente = Boolean(pendente);
+  explicarModo();
+  const area = $("mudanca");
+  const qual = pendente ? `pendente ${pendente.versao} ${pendente.revisada}` : aplicada ? `aplicada ${aplicada.versao}` : "";
+  if (area.dataset.qual === qual) return; // nao fecha o arquivo que o dono esta lendo
+  area.dataset.qual = qual;
+  area.hidden = !qual;
+  if (!qual) return area.replaceChildren();
+  const quantos = ({ arquivos }) => (arquivos.length === 1 ? "1 arquivo" : `${arquivos.length} arquivos`);
+  const acoes = criar("div", "", "acoes");
+  if (!pendente) {
+    acoes.append(criar("p", `Última mudança aplicada: ${quantos(aplicada)}.`), botao("Desfazer", () => decidir(programa.desfazer)));
+    return area.replaceChildren(acoes);
+  }
+  const lista = criar("div", "", "arquivos");
+  lista.append(...pendente.arquivos.map(mostrarArquivo));
+  acoes.append(
+    botao("Aplicar", () => decidir(() => programa.aplicar(pendente.versao)), "principal"),
+    botao("Pedir ajuste", () => {
+      escolherModo("editar");
+      $("pergunta").focus();
+    }),
+    botao("Descartar", () => decidir(programa.descartar)),
+  );
+  area.replaceChildren(criar("h2", `${quantos(pendente)} para aplicar`), lista);
+  if (!pendente.revisada) area.append(criar("p", "Esta mudança ficou sem a revisão do Gemini.", "atencao"));
+  area.append(acoes);
+}
+
+function atualizar({ pasta, conversaId, conversas, erro, pendente, aplicada }) {
+  mostrarMudanca({ pendente, aplicada });
   $("pasta").textContent = pasta ?? "Escolher pasta";
   $("aviso").textContent = erro ?? "";
   $("conversas").replaceChildren(
     ...conversas.map((conversa) => {
-      const botao = document.createElement("button");
-      botao.type = "button";
-      botao.disabled = ocupada;
-      if (conversa.id === conversaId) botao.setAttribute("aria-current", "true");
+      const item = document.createElement("button");
+      item.type = "button";
+      item.disabled = ocupada;
+      if (conversa.id === conversaId) item.setAttribute("aria-current", "true");
       const titulo = document.createElement("span");
       titulo.textContent = conversa.titulo;
       const onde = document.createElement("small");
       onde.textContent = conversa.pasta.split(/[\\/]/).filter(Boolean).at(-1) ?? "sem pasta";
-      botao.title = conversa.pasta;
-      botao.append(titulo, onde);
-      botao.addEventListener("click", async () => {
+      item.title = conversa.pasta;
+      item.append(titulo, onde);
+      item.addEventListener("click", async () => {
         const estado = await programa.abrir(conversa.id);
-        if (!estado.erro) mostrarConversa(estado.resultado, estado.pasta);
+        if (!estado.erro) {
+          mostrarConversa(estado.resultado, estado.pasta);
+          escolherModo("conversar");
+        }
         atualizar(estado);
         $("pergunta").focus();
       });
-      return botao;
+      return item;
     }),
   );
 }
@@ -75,22 +167,31 @@ function ocupar(sim) {
   $("enviar").hidden = sim;
   $("parar").hidden = !sim;
   $("parar").disabled = false;
-  for (const botao of [$("nova"), $("pasta"), ...$("conversas").children]) botao.disabled = sim;
+  const travados = [$("nova"), $("pasta"), ...$("conversas").children, ...document.querySelectorAll("#modo input, .acoes button")];
+  for (const controle of travados) controle.disabled = sim;
 }
 
 $("nova").addEventListener("click", async () => {
   const estado = await programa.nova();
-  if (!estado.erro) mostrarConversa([], estado.pasta);
+  if (!estado.erro) {
+    mostrarConversa([], estado.pasta);
+    escolherModo("conversar");
+  }
   atualizar(estado);
   $("pergunta").focus();
 });
 
 $("pasta").addEventListener("click", async () => {
   const estado = await programa.escolherPasta();
-  if (estado.resultado) mostrarConversa([], estado.pasta);
+  if (estado.resultado) {
+    mostrarConversa([], estado.pasta);
+    escolherModo("conversar");
+  }
   atualizar(estado);
   $("pergunta").focus();
 });
+
+$("modo").addEventListener("change", explicarModo);
 
 $("parar").addEventListener("click", () => {
   $("parar").disabled = true;
@@ -110,7 +211,7 @@ $("envio").addEventListener("submit", async (evento) => {
   $("aviso").textContent = "";
   $("pergunta").value = "";
   ocupar(true);
-  const estado = await programa.enviar(texto);
+  const estado = await (editando() ? programa.editar(texto) : programa.enviar(texto));
   tirarEspera();
   ocupar(false);
   atualizar(estado);
@@ -121,7 +222,8 @@ $("envio").addEventListener("submit", async (evento) => {
 
 programa.aoReceber((evento) => {
   if (evento.tipo === "mensagem") return dizer(evento.mensagem);
-  const espera = fala(evento.agente, [Object.assign(document.createElement("p"), { textContent: "Lendo o projeto…" })]);
+  if (evento.tipo === "aviso") return acrescentar(criar("p", evento.texto, "nota"));
+  const espera = fala(evento.agente, [Object.assign(document.createElement("p"), { textContent: !editando() ? "Lendo o projeto…" : evento.agente === "claude" ? "Editando a cópia…" : "Revisando a mudança…" })]);
   espera.classList.add("espera");
   acrescentar(espera);
 });

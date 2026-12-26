@@ -29,7 +29,7 @@ test("envia aos dois agentes, avisa cada passo e guarda na mesma conversa", asyn
 
   assert.equal(await sessao.enviar("PRIMEIRA"), "ok");
   assert.deepEqual(
-    eventos.map((e) => (e.tipo === "chamando" ? `chamando ${e.agente}` : e.mensagem.autor)),
+    eventos.map((e) => (e.tipo === "chamando" ? `chamando ${e.agente}` : e.tipo === "aviso" ? e.texto : e.mensagem.autor)),
     ["dono", "chamando claude", "claude", "chamando gemini", "gemini"],
   );
   await sessao.enviar("SEGUNDA");

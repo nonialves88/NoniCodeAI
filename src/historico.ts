@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import type { Mudanca } from "./copia.js";
 import type { Mensagem } from "./nucleo.js";
 
 export interface Conversa {
@@ -13,6 +14,9 @@ export interface Resumo {
   titulo: string;
 }
 
+// Cada conversa tem no maximo uma mudanca esperando decisao e uma aplicada, para o Desfazer.
+export type Estado = "pendente" | "aplicada";
+
 export interface Historico {
   novaConversa(pasta?: string): Conversa;
   conversa(id: number): Conversa | null;
@@ -21,6 +25,9 @@ export interface Historico {
   // As conversas com mensagens, da mais recente para a mais antiga.
   listar(): Resumo[];
   ler(conversaId: number): Mensagem[];
+  mudanca(conversaId: number, estado: Estado): Mudanca | null;
+  guardarMudanca(conversaId: number, estado: Estado, mudanca: Mudanca): void;
+  apagarMudanca(conversaId: number, estado: Estado): void;
   fechar(): void;
 }
 
@@ -36,6 +43,15 @@ export function abrirHistorico(arquivo: string): Historico {
       conversa_id INTEGER NOT NULL REFERENCES conversa (id),
       autor TEXT NOT NULL,
       texto TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS mudanca (
+      conversa_id INTEGER NOT NULL REFERENCES conversa (id),
+      estado TEXT NOT NULL,
+      versao TEXT NOT NULL,
+      arquivos TEXT NOT NULL,
+      diff BLOB NOT NULL,
+      revisada INTEGER NOT NULL,
+      PRIMARY KEY (conversa_id, estado)
     );
   `);
   if (!banco.prepare("PRAGMA table_info(conversa)").all().some((coluna) => coluna["name"] === "pasta")) {
@@ -57,6 +73,9 @@ export function abrirHistorico(arquivo: string): Historico {
     SELECT c.id, c.pasta FROM mensagem m JOIN conversa c ON c.id = m.conversa_id
     WHERE ?1 IS NULL OR c.pasta = ?1 ORDER BY m.id DESC LIMIT 1
   `);
+  const lerMudanca = banco.prepare("SELECT versao, arquivos, diff, revisada FROM mudanca WHERE conversa_id = ? AND estado = ?");
+  const gravarMudanca = banco.prepare("INSERT OR REPLACE INTO mudanca VALUES (?, ?, ?, ?, ?, ?)");
+  const tirarMudanca = banco.prepare("DELETE FROM mudanca WHERE conversa_id = ? AND estado = ?");
   const abrir = (id: number, pasta: string): Conversa => ({
     id,
     pasta,
@@ -86,6 +105,23 @@ export function abrirHistorico(arquivo: string): Historico {
         autor: String(linha["autor"]),
         texto: String(linha["texto"]),
       })),
+    mudanca(conversaId, estado) {
+      const linha = lerMudanca.get(conversaId, estado);
+      return linha
+        ? {
+            versao: String(linha["versao"]),
+            arquivos: JSON.parse(String(linha["arquivos"])) as Mudanca["arquivos"],
+            diff: linha["diff"] as Uint8Array,
+            revisada: linha["revisada"] === 1,
+          }
+        : null;
+    },
+    guardarMudanca(conversaId, estado, { versao, arquivos, diff, revisada }) {
+      gravarMudanca.run(conversaId, estado, versao, JSON.stringify(arquivos), diff, revisada ? 1 : 0);
+    },
+    apagarMudanca(conversaId, estado) {
+      tirarMudanca.run(conversaId, estado);
+    },
     fechar: () => banco.close(),
   };
 }

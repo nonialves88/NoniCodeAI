@@ -1,12 +1,12 @@
-// Os agentes reais, so leitura. Cada um usa o programa e o login que o dono ja tem.
+// Os agentes reais. Todos so leem; o Claude tambem sabe editar, e so recebe para isso a copia do projeto. Cada um usa o programa e o login que o dono ja tem.
 // A trava `escrever` do nucleo nao alcanca programa externo: quem impede escrita sao as opcoes daqui.
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Agente, Mensagem } from "./nucleo.js";
-import { rodar } from "./processo.js";
+import { noPath, rodar } from "./processo.js";
 
 export interface Programa {
   exe: string;
@@ -17,26 +17,31 @@ export interface Ajustes {
   pasta: string;
   programa: Programa | null; // null quando nao esta instalado
   tempoMs?: number;
+  papel?: string; // o que o agente deve fazer; sem isto, so conversar
 }
 
 const LEITURA = "Read,Grep,Glob";
+const CONVERSAR = "Voce esta no modo leitura: nao altere nada. Responda ao ultimo pedido do dono.";
+const EDITAR =
+  "A pasta atual e uma copia do projeto. Edite nela so o que o ultimo pedido do dono pede. Voce nao tem terminal: nao diga que rodou ou testou algo. No fim, resuma em poucas linhas o que mudou.";
 // O Gemini recebe o pedido na linha de comando, que no Windows tem limite perto de 32 mil caracteres.
 const MAX_LINHA = 30_000;
 const MAX_FALAS = 28_000; // sobra espaco para as opcoes
 const POLITICA_GEMINI = fileURLToPath(new URL("../config/gemini-leitura.toml", import.meta.url));
 const naoRespondi = (motivo: string) => `(nao respondi: ${motivo})`;
+export const falhou = (resposta: string) => resposta.startsWith("(nao respondi: ");
 
 // No Windows, cada aspa ou barra invertida pode ganhar outra barra na linha de comando.
 const tamanho = (texto: string) => texto.length + (texto.match(/["\\]/g)?.length ?? 0);
 
 // Se nao couber tudo, saem as falas mais antigas. O pedido atual e as respostas a ele sempre ficam.
-function montarPedido(mensagens: readonly Mensagem[]): string {
+function montarPedido(papel: string, mensagens: readonly Mensagem[]): string {
   const falas = mensagens.map(({ autor, texto }) => `[${autor}]\n${texto}`);
   const atual = mensagens.findLastIndex(({ autor }) => autor === "dono");
   let inicio = 0;
   while (inicio < atual && tamanho(falas.slice(inicio).join("\n\n")) > MAX_FALAS) inicio++;
   const corte = inicio > 0 ? "(As falas mais antigas ficaram de fora.)\n\n" : "";
-  return `Voce esta no modo leitura: nao altere nada. Responda ao ultimo pedido do dono.\n\n${corte}${falas.slice(inicio).join("\n\n")}`;
+  return `${papel}\n\n${corte}${falas.slice(inicio).join("\n\n")}`;
 }
 
 function motivoDoErro(texto: string): string {
@@ -63,12 +68,12 @@ interface Modelo {
   resposta: (json: Record<string, unknown>) => string | null;
 }
 
-function criar({ nome, chamada, resposta }: Modelo, { pasta, programa, tempoMs = 300_000 }: Ajustes): Agente {
+function criar({ nome, chamada, resposta }: Modelo, { pasta, programa, tempoMs = 300_000, papel = CONVERSAR }: Ajustes): Agente {
   return {
     nome,
     async responder({ mensagens, sinal }) {
       if (!programa) return naoRespondi("nao encontrei o programa neste computador");
-      const { args, entrada } = chamada(montarPedido(mensagens));
+      const { args, entrada } = chamada(montarPedido(papel, mensagens));
       if (tamanho(args.join(" ")) > MAX_LINHA) return naoRespondi("o pedido ficou grande demais");
 
       const { saida, erros, fim } = await rodar({
@@ -92,15 +97,24 @@ function criar({ nome, chamada, resposta }: Modelo, { pasta, programa, tempoMs =
 }
 
 export function agenteClaude(ajustes: Ajustes): Agente {
+  return claude(ajustes, LEITURA);
+}
+
+// A pasta tem que ser a copia, nunca o projeto. Editar demora mais que conversar.
+export function editorClaude(ajustes: Ajustes): Agente {
+  return claude({ papel: EDITAR, tempoMs: 900_000, ...ajustes }, `${LEITURA},Edit,Write`);
+}
+
+function claude(ajustes: Ajustes, ferramentas: string): Agente {
   return criar(
     {
       nome: "claude",
-      // --tools tira o que nao e leitura; --restricted prende a leitura a pasta; --safe-mode ignora ganchos.
+      // --tools tira todas as outras ferramentas, inclusive o terminal; --restricted prende o acesso a pasta; --safe-mode ignora ganchos.
       chamada: (pedido) => ({
         entrada: pedido,
         args: [
           "-p", "--output-format", "json", "--permission-mode", "dontAsk",
-          "--allowedTools", LEITURA, "--tools", LEITURA,
+          "--allowedTools", ferramentas, "--tools", ferramentas,
           "--strict-mcp-config", "--safe-mode", "--restricted",
         ],
       }),
@@ -145,13 +159,6 @@ export function agenteGemini(ajustes: Ajustes, politica = POLITICA_GEMINI): Agen
 export interface Programas {
   claude: Programa | null;
   gemini: Programa | null;
-}
-
-// So por caminho completo: um nome solto seria procurado tambem na pasta do projeto lido.
-function noPath(nome: string, env: NodeJS.ProcessEnv): string | null {
-  const path = Object.entries(env).find(([chave]) => chave.toUpperCase() === "PATH")?.[1] ?? "";
-  const pastas = path.split(delimiter).filter((pasta) => isAbsolute(pasta));
-  return pastas.map((pasta) => join(pasta, nome)).find((caminho) => existsSync(caminho)) ?? null;
 }
 
 // No Windows, os programas instalados pelo npm sao chamados direto, sem passar pelo .cmd (que pede shell).

@@ -26,7 +26,7 @@ function iniciar() {
   const sessao = new Sessao(historico, (evento) => {
     if (!janela.isDestroyed()) janela.webContents.send("evento", evento);
   });
-  const estado = () => ({ pasta: sessao.pasta, conversaId: sessao.conversaId, conversas: historico.listar() });
+  const estado = () => ({ pasta: sessao.pasta, conversaId: sessao.conversaId, conversas: historico.listar(), ...sessao.mudanca });
 
   // Erro vira resposta, para a tela mostrar so a mensagem.
   const atender = (nome: string, fazer: (valor: unknown) => unknown) =>
@@ -41,6 +41,11 @@ function iniciar() {
   atender("nova", () => sessao.nova());
   atender("abrir", (id) => sessao.abrir(Number(id)));
   atender("enviar", (texto) => sessao.enviar(String(texto)));
+  atender("editar", (texto) => sessao.editar(String(texto)));
+  atender("verArquivo", (nome) => sessao.verArquivo(String(nome)));
+  atender("aplicar", (versao) => sessao.aplicar(String(versao)));
+  atender("descartar", () => sessao.descartar());
+  atender("desfazer", () => sessao.desfazer());
   atender("parar", () => sessao.parar());
   atender("escolherPasta", async () => {
     const { filePaths } = await dialog.showOpenDialog(janela, { title: "Pasta do projeto", properties: ["openDirectory"] });

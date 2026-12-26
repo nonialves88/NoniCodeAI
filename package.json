@@ -1,7 +1,7 @@
 {
   "name": "nonicodeai",
-  "version": "0.2.0",
-  "description": "Conversa com o Claude Code e o Gemini CLI sobre um projeto, só leitura.",
+  "version": "0.3.0",
+  "description": "Conversa com o Claude Code e o Gemini CLI sobre um projeto e edita o código com a sua aprovação.",
   "author": "nonialves88",
   "main": "dist/janela.js",
   "private": true,
@@ -16,7 +16,8 @@
     "perguntar": "node dist/perguntar.js",
     "provar": "npm run build && node dist/provar.js",
     "janela": "npm run build && electron .",
-    "instalador": "npm run build && electron-builder --win nsis --x64 --publish never"
+    "instalador": "npm run build && electron-builder --win nsis --x64 --publish never",
+    "provar-edicao": "npm run build && node dist/provar-edicao.js"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -36,6 +37,7 @@
       "!dist/**/*.test.js",
       "!dist/perguntar.js",
       "!dist/provar.js",
+      "!dist/provar-edicao.js",
       "janela/**",
       "config/**"
     ],
