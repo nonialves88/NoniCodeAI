@@ -1,9 +1,54 @@
 # NoniCodeAI
 
+O OpenCode com o JARVIS dentro: os seus agentes conversam entre si, na janela e no terminal.
+
+O NoniCodeAI e feito em cima do codigo do [OpenCode](https://github.com/anomalyco/opencode) (licenca MIT, em
+`opencode/LICENSE-OPENCODE`). E um projeto independente, sem ligacao com a equipe do OpenCode.
+
+## O que o JARVIS faz
+
+O JARVIS aparece como o modelo padrao. A cada pedido ele escolhe quem ajuda, junta as opinioes, deixa um responder
+ao outro e fecha com uma conclusao. Os agentes sao os programas que voce ja tem no computador, com o login que ja
+existe: nada de chave nova. O NoniCodeAI nao le nem guarda esses logins.
+
+- **Falar com um so:** comece com `@claude`, `@gemini` ou `@chatgpt`. Com `@todos`, todos respondem.
+- **Editar:** no modo Build, o Claude muda uma copia do projeto, os outros revisam e a diferenca aparece para voce
+  aprovar. Nada muda antes do sim, e `/undo` volta atras. O projeto precisa usar git e ter um commit.
+- **So conversar:** no modo Plan, ninguem edita.
+- **Limites:** 12 chamadas por pedido, 30 por hora para cada agente e 200 por dia. Se um plano chega ao limite, aquele
+  agente descansa 30 minutos. O programa nunca troca de conta.
+
+Para ligar ou desligar agentes, crie `jarvis.json` na pasta de configuracao (`%USERPROFILE%\.config\nonicodeai`):
+
+```json
+{ "agentes": { "antigravity": true, "muse": false }, "botBuilders": "nome-do-bot" }
+```
+
+O NoniCodeAI usa pastas proprias e convive com um OpenCode ja instalado. Os comandos `upgrade` e `uninstall` ficam
+desligados, porque mexeriam no outro programa.
+
+## Montar
+
+O repositorio guarda so o que e nosso: o motor da equipe em `src/jarvis` e as mudancas em `opencode/mudancas.patch`.
+
+```sh
+npm install && npm test                    # testa o motor
+node opencode/montar.mjs ../programa       # baixa o OpenCode no commit fixado e aplica tudo
+opencode/patch.sh ../programa              # refaz o patch depois de editar a pasta montada
+```
+
+O fluxo `programa` do GitHub Actions gera o instalador do Windows e o `nonicode.exe`.
+
+---
+
+## Versao anterior (0.3)
+
+O texto abaixo e do programa antigo, que continua no repositorio ate o novo ser validado.
+
 Conversa com o Claude Code e o Gemini CLI sobre um projeto, numa janela ou no terminal, e edita o codigo com a
 sua aprovacao.
 
-## Instalar no Windows
+### Instalar no Windows
 
 Antes, tenha o Claude Code e o Gemini CLI instalados e logados, e o Node.js 22.13 ou mais novo.
 
@@ -16,7 +61,7 @@ assinatura paga, o Windows pode avisar que o aplicativo nao e reconhecido.
 
 As conversas dos dois ficam em `%APPDATA%\NoniCodeAI\historico.db`. Desinstalar nao apaga esse arquivo.
 
-## Editar o codigo
+### Editar o codigo
 
 O projeto precisa usar git e ter pelo menos um commit. Escolha **Editar** na janela, ou use `/editar <pedido>` no terminal.
 
@@ -30,7 +75,7 @@ Aplicar muda os arquivos na hora, sem commit, e e tudo ou nada: se voce mexeu no
 No terminal: `/ver`, `/aplicar`, `/ajustar <pedido>`, `/descartar` e `/desfazer`.
 As copias ficam em `%LOCALAPPDATA%\NoniCodeAI\copias` ate voce aplicar ou descartar.
 
-## Desenvolver
+### Desenvolver
 
 Requer Node.js 22.13 ou mais novo (o historico usa o `node:sqlite`).
 
@@ -42,7 +87,7 @@ npm run janela       # abre a janela sem instalar
 npm run instalador   # gera instalador/NoniCodeAI-Setup.exe
 ```
 
-## Perguntar aos agentes
+### Perguntar aos agentes
 
 Usa o Claude Code e o Gemini CLI ja instalados e logados, so para leitura.
 

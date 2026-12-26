@@ -1,0 +1,1744 @@
+diff --git a/packages/cli/script/build.ts b/packages/cli/script/build.ts
+index c2909eb8..04cdf160 100755
+--- a/packages/cli/script/build.ts
++++ b/packages/cli/script/build.ts
+@@ -241,7 +241,7 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
+     },
+     define: {
+       OPENCODE_VERSION: `'${Script.version}'`,
+-      OPENCODE_CLI_NAME: "'opencode'",
++      OPENCODE_CLI_NAME: "'nonicode'",
+       OPENCODE_CHANNEL: `'${Script.channel}'`,
+       OPENCODE_ARTIFACT: `'cli'`,
+       ...(highlights ? { OPENCODE_RELEASE_HIGHLIGHTS: JSON.stringify(highlights) } : {}),
+diff --git a/packages/cli/src/commands/handlers/uninstall.ts b/packages/cli/src/commands/handlers/uninstall.ts
+index 7f6393c8..6ba37ade 100644
+--- a/packages/cli/src/commands/handlers/uninstall.ts
++++ b/packages/cli/src/commands/handlers/uninstall.ts
+@@ -14,6 +14,8 @@ import { errorMessage } from "../../util/error"
+ export default Runtime.handler(
+   Commands.commands.uninstall,
+   Effect.fn("cli.uninstall")(function* (input) {
++      // NoniCodeAI: estes comandos mexeriam no OpenCode instalado no computador.
++      if (true as boolean) return yield* Effect.fail(new Error("O NoniCodeAI é desinstalado pelo instalador, não por este comando."))
+     intro("Uninstall OpenCode")
+     const fs = yield* FileSystem.FileSystem
+     const global = yield* Global.Service
+diff --git a/packages/cli/src/commands/handlers/upgrade.ts b/packages/cli/src/commands/handlers/upgrade.ts
+index b29b5930..73532ed1 100644
+--- a/packages/cli/src/commands/handlers/upgrade.ts
++++ b/packages/cli/src/commands/handlers/upgrade.ts
+@@ -11,6 +11,8 @@ export default Runtime.handler(
+   Commands.commands.upgrade,
+   Effect.fn("cli.upgrade")(
+     function* (input) {
++      // NoniCodeAI: estes comandos mexeriam no OpenCode instalado no computador.
++      if (true as boolean) return yield* Effect.fail(new Error("O NoniCodeAI é atualizado pelo instalador, não por este comando."))
+       intro("Upgrade")
+       const updater = yield* Updater.Service
+       const method = Option.getOrUndefined(input.method) ?? (yield* updater.method())
+diff --git a/packages/cli/src/services/updater.ts b/packages/cli/src/services/updater.ts
+index 13b18f76..1b8efed9 100644
+--- a/packages/cli/src/services/updater.ts
++++ b/packages/cli/src/services/updater.ts
+@@ -606,7 +606,8 @@ const make = Effect.gen(function* () {
+   })
+ 
+   const inspect = Effect.fnUntraced(function* () {
+-    if (OPENCODE_LOCAL || ["1", "true"].includes(process.env.OPENCODE_DISABLE_AUTOUPDATE?.toLowerCase() ?? "")) {
++    // NoniCodeAI: a atualizacao do OpenCode trocaria este programa pelo deles.
++    if ((true as boolean) || OPENCODE_LOCAL || ["1", "true"].includes(process.env.OPENCODE_DISABLE_AUTOUPDATE?.toLowerCase() ?? "")) {
+       yield* Effect.logInfo("update check skipped", {
+         reason: OPENCODE_LOCAL ? "local-install" : "disabled",
+         version: OPENCODE_VERSION,
+diff --git a/packages/core/src/flag/resolve.ts b/packages/core/src/flag/resolve.ts
+index c739491b..126537c0 100644
+--- a/packages/core/src/flag/resolve.ts
++++ b/packages/core/src/flag/resolve.ts
+@@ -19,7 +19,8 @@ export const Overrides = Context.Reference<string | undefined>("@opencode/Flag/O
+ })
+ 
+ // Any other channel, such as a release or a branch preview build, keeps flags off so none turns on by accident.
+-const onByDefault = (channel: string) => channel === "local" || channel === "dev"
++// No NoniCodeAI valem sempre os da versao pronta: com full_codemode, a edicao direta com aprovacao some.
++const onByDefault = (_channel: string) => false
+ 
+ /**
+  * Resolves every flag: `OPENCODE_FLAGS` (`key` or `-key`, then `all`), then `experimental.<key>` from the highest-priority
+diff --git a/packages/core/src/model.ts b/packages/core/src/model.ts
+index d99cdb75..9ff1e2bf 100644
+--- a/packages/core/src/model.ts
++++ b/packages/core/src/model.ts
+@@ -332,7 +332,7 @@ const layer = Layer.effect(
+           .sort((left, right) => right.time.released - left.time.released)
+         other.forEach((models) => models.sort((left, right) => right.time.released - left.time.released))
+         cached = freeze(
+-          { data, all, available: preferFree(all.filter((model) => model.enabled)), other, byProvider },
++          { data, all, available: jarvisFirst(preferFree(all.filter((model) => model.enabled))), other, byProvider },
+           true,
+         )
+         return cached
+@@ -433,6 +433,11 @@ export const node = makeLocationNode({
+ // these free models ahead of each new free launch instead of letting release order pick the default.
+ const PREFERRED_FREE = ["big-pickle", "deepseek-v4.1-flash-free", "muse-spark-1.3-contributor-free"]
+ 
++// O terminal e a janela usam o primeiro da lista quando o dono ainda nao escolheu um modelo.
++function jarvisFirst(models: Info[]) {
++  return models.toSorted((a, b) => Number(b.providerID === "jarvis") - Number(a.providerID === "jarvis"))
++}
++
+ function preferFree(models: Info[]) {
+   const freeOnly = models.every(
+     (model) => model.providerID === Provider.ID.opencode && !model.cost.some((cost) => cost.input > 0),
+diff --git a/packages/core/src/nonicode/plugin.ts b/packages/core/src/nonicode/plugin.ts
+new file mode 100644
+index 00000000..542eb58d
+--- /dev/null
++++ b/packages/core/src/nonicode/plugin.ts
+@@ -0,0 +1,40 @@
++// Liga o JARVIS ao OpenCode: ele aparece como um modelo, no terminal e na janela.
++import { define } from "@opencode/plugin/effect/plugin"
++import { Global } from "@opencode/util/global"
++import { Effect } from "effect"
++import { Location } from "../location.js"
++import { Model } from "../model.js"
++import { Jarvis } from "./jarvis/modelo.js"
++
++export const JarvisPlugin = define({
++  id: "nonicode.jarvis",
++  effect: Effect.fn(function* (ctx) {
++    const lugar = yield* Location.Service
++    const pastas = yield* Global.Service
++    const jarvis = new Jarvis({ projeto: lugar.directory, ajustes: pastas.config, dados: `${pastas.data}/jarvis` })
++    yield* ctx.provider.transform((provedores) => {
++      provedores.update("jarvis", (provedor) => {
++        provedor.name = "Sua equipe"
++        provedor.activation = "enabled"
++        provedor.package = "aisdk:jarvis"
++      })
++      provedores.models.update("jarvis", "equipe", (modelo) => {
++        modelo.modelID = Model.ID.make("equipe")
++        modelo.name = "JARVIS"
++        modelo.capabilities = { tools: true, input: ["text"], output: ["text"] }
++        modelo.limit.context = 200_000
++        modelo.limit.output = 32_000
++      })
++    })
++    yield* ctx.aisdk.hook("sdk", (evento) =>
++      Effect.sync(() => {
++        if (evento.model.providerID === "jarvis") evento.sdk = { languageModel: (id: string) => jarvis.modelo(id) }
++      }),
++    )
++    yield* ctx.aisdk.hook("language", (evento) =>
++      Effect.sync(() => {
++        if (evento.model.providerID === "jarvis") evento.language = jarvis.modelo(evento.model.modelID) as never
++      }),
++    )
++  }),
++})
+diff --git a/packages/core/src/plugin/agent.ts b/packages/core/src/plugin/agent.ts
+index 46fe4c4e..b4eb2384 100644
+--- a/packages/core/src/plugin/agent.ts
++++ b/packages/core/src/plugin/agent.ts
+@@ -65,6 +65,8 @@ export const Plugin = define({
+         item.description = "The default agent. Executes tools based on configured permissions."
+         item.mode = "primary"
+         item.permissions.push({ action: "question", resource: "*", effect: "allow" })
++        // Nada muda nos arquivos sem o dono ver a diferenca e aprovar.
++        item.permissions.push({ action: "edit", resource: "*", effect: "ask" })
+       })
+ 
+       editor.update(Agent.ID.make("general"), (item) => {
+diff --git a/packages/core/src/plugin/provider.ts b/packages/core/src/plugin/provider.ts
+index 8ba3644c..9c9c4ff3 100644
+--- a/packages/core/src/plugin/provider.ts
++++ b/packages/core/src/plugin/provider.ts
+@@ -1,3 +1,4 @@
++import { JarvisPlugin } from "../nonicode/plugin.js"
+ import { AmazonBedrockPlugin } from "./provider/amazon-bedrock.js"
+ import {
+   CerebrasPlugin,
+@@ -40,6 +41,7 @@ import { XAIPlugin } from "./provider/xai.js"
+ import type { PluginInternal } from "./internal.js"
+ 
+ export const ProviderPlugins: PluginInternal.InternalPlugin[] = [
++  JarvisPlugin,
+   AmazonBedrockPlugin,
+   AzurePlugin,
+   BifrostPlugin,
+diff --git a/packages/core/src/tool/model-policy.ts b/packages/core/src/tool/model-policy.ts
+index 086b1871..610ea55f 100644
+--- a/packages/core/src/tool/model-policy.ts
++++ b/packages/core/src/tool/model-policy.ts
+@@ -26,6 +26,7 @@ export function modelTools(input: {
+ }
+ 
+ function usesPatch(model: Model.Info) {
++  if (model.providerID === "jarvis") return true // a equipe entrega a mudanca inteira, de uma vez
+   const id = model.id.toLowerCase()
+   const modelID = model.modelID.toLowerCase()
+   return (
+diff --git a/packages/core/test/nonicode-crlf.test.ts b/packages/core/test/nonicode-crlf.test.ts
+new file mode 100644
+index 00000000..e01b4f6c
+--- /dev/null
++++ b/packages/core/test/nonicode-crlf.test.ts
+@@ -0,0 +1,11 @@
++import { expect, test } from "bun:test"
++import { Patch } from "@opencode/util/patch"
++
++const trocar = (original: string) =>
++  Patch.derive("x", [{ oldLines: ["a", "b", "c"], newLines: ["a", "B", "novo", "c"] }], original).content
++
++test("patch mantem as quebras de linha do arquivo", () => {
++  expect(trocar("a\r\nb\r\nc\r\n")).toBe("a\r\nB\r\nnovo\r\nc\r\n")
++  expect(trocar("a\nb\nc\n")).toBe("a\nB\nnovo\nc\n")
++  expect(trocar("a\r\nb\r\nc")).toBe("a\r\nB\r\nnovo\r\nc\r\n")
++})
+diff --git a/packages/desktop/apps/desktop/assets/theme.json b/packages/desktop/apps/desktop/assets/theme.json
+index 5e3819a9..1927c7d3 100644
+--- a/packages/desktop/apps/desktop/assets/theme.json
++++ b/packages/desktop/apps/desktop/assets/theme.json
+@@ -1,330 +1,330 @@
+ {
+- "name": "OpenCode",
+- "blend": {
+-  "mode": "srgb",
+-  "over": "background-bg-base"
+- },
+- "palette": {
+-  "grey-50": "#ffffffff",
+-  "grey-100": "#fafafaff",
+-  "grey-200": "#f2f2f2ff",
+-  "grey-300": "#eeeeeeff",
+-  "grey-400": "#dbdbdbff",
+-  "grey-500": "#aeaeaeff",
+-  "grey-600": "#808080ff",
+-  "grey-700": "#5c5c5cff",
+-  "grey-800": "#3a3a3aff",
+-  "grey-900": "#2e2e2eff",
+-  "grey-1000": "#242424ff",
+-  "grey-1100": "#161616ff",
+-  "grey-1200": "#080808ff",
+-  "alpha-dark-100": "#000000ff",
+-  "alpha-dark-90": "#000000e5",
+-  "alpha-dark-80": "#000000cc",
+-  "alpha-dark-70": "#000000b2",
+-  "alpha-dark-60": "#00000099",
+-  "alpha-dark-50": "#00000080",
+-  "alpha-dark-40": "#00000066",
+-  "alpha-dark-30": "#0000004d",
+-  "alpha-dark-24": "#0000003d",
+-  "alpha-dark-20": "#00000033",
+-  "alpha-dark-16": "#00000029",
+-  "alpha-dark-14": "#00000024",
+-  "alpha-dark-12": "#0000001f",
+-  "alpha-dark-10": "#0000001a",
+-  "alpha-dark-8": "#00000014",
+-  "alpha-dark-6": "#0000000f",
+-  "alpha-dark-4": "#0000000a",
+-  "alpha-dark-2": "#00000005",
+-  "alpha-dark-0": "#00000000",
+-  "alpha-light-100": "#ffffffff",
+-  "alpha-light-90": "#ffffffe5",
+-  "alpha-light-80": "#ffffffcc",
+-  "alpha-light-70": "#ffffffb2",
+-  "alpha-light-60": "#ffffff99",
+-  "alpha-light-50": "#ffffff80",
+-  "alpha-light-40": "#ffffff66",
+-  "alpha-light-30": "#ffffff4d",
+-  "alpha-light-24": "#ffffff3d",
+-  "alpha-light-20": "#ffffff33",
+-  "alpha-light-16": "#ffffff29",
+-  "alpha-light-14": "#ffffff24",
+-  "alpha-light-12": "#ffffff1f",
+-  "alpha-light-10": "#ffffff1a",
+-  "alpha-light-8": "#ffffff14",
+-  "alpha-light-6": "#ffffff0f",
+-  "alpha-light-4": "#ffffff0a",
+-  "alpha-light-2": "#ffffff05",
+-  "alpha-light-0": "#ffffff00",
+-  "red-100": "#fcecebff",
+-  "red-200": "#f6d5d3ff",
+-  "red-300": "#f2bbb7ff",
+-  "red-400": "#f29b96ff",
+-  "red-500": "#f17471ff",
+-  "red-600": "#f1484fff",
+-  "red-700": "#d92e3cff",
+-  "red-800": "#b82d35ff",
+-  "red-900": "#97252bff",
+-  "red-1000": "#7a1f23ff",
+-  "red-1100": "#5f1a1cff",
+-  "red-1200": "#461516ff",
+-  "orange-100": "#fdf2edff",
+-  "orange-200": "#ffe7dcff",
+-  "orange-300": "#ffd8c6ff",
+-  "orange-400": "#ffc1a4ff",
+-  "orange-500": "#ffa478ff",
+-  "orange-600": "#ff8648ff",
+-  "orange-700": "#ee7330ff",
+-  "orange-800": "#d16427ff",
+-  "orange-900": "#b35624ff",
+-  "orange-1000": "#954c27ff",
+-  "orange-1100": "#723d22ff",
+-  "orange-1200": "#5a2c14ff",
+-  "yellow-100": "#fefaecff",
+-  "yellow-200": "#fcefd0ff",
+-  "yellow-300": "#f7e5b5ff",
+-  "yellow-400": "#f3da9bff",
+-  "yellow-500": "#f2cf76ff",
+-  "yellow-600": "#f6c251ff",
+-  "yellow-700": "#e7af36ff",
+-  "yellow-800": "#cb9f34ff",
+-  "yellow-900": "#ac8833ff",
+-  "yellow-1000": "#8e7231ff",
+-  "yellow-1100": "#68552bff",
+-  "yellow-1200": "#4b4025ff",
+-  "green-100": "#e7f9eaff",
+-  "green-200": "#d0f0d5ff",
+-  "green-300": "#b8e9c1ff",
+-  "green-400": "#96e3a6ff",
+-  "green-500": "#6bd586ff",
+-  "green-600": "#49c970ff",
+-  "green-700": "#2eaf5aff",
+-  "green-800": "#198b43ff",
+-  "green-900": "#1d783cff",
+-  "green-1000": "#196130ff",
+-  "green-1100": "#164c26ff",
+-  "green-1200": "#14361dff",
+-  "cyan-100": "#e2f7fbff",
+-  "cyan-200": "#c4edf4ff",
+-  "cyan-300": "#a3e4efff",
+-  "cyan-400": "#65d9ebff",
+-  "cyan-500": "#00c5dfff",
+-  "cyan-600": "#00abcfff",
+-  "cyan-700": "#0096b8ff",
+-  "cyan-800": "#007d9bff",
+-  "cyan-900": "#006c85ff",
+-  "cyan-1000": "#005a6eff",
+-  "cyan-1100": "#004756ff",
+-  "cyan-1200": "#00353fff",
+-  "blue-100": "#f5f8ffff",
+-  "blue-200": "#ecf1feff",
+-  "blue-300": "#c3d4fdff",
+-  "blue-400": "#a2bcffff",
+-  "blue-500": "#7698fdff",
+-  "blue-600": "#3b5cf6ff",
+-  "blue-700": "#0b34f4ff",
+-  "blue-800": "#3250dfff",
+-  "blue-900": "#2c47c8ff",
+-  "blue-1000": "#263fa9ff",
+-  "blue-1100": "#22388fff",
+-  "blue-1200": "#021945ff",
+-  "purple-100": "#ebecfeff",
+-  "purple-200": "#d5d5fcff",
+-  "purple-300": "#b9b8f5ff",
+-  "purple-400": "#9e99f7ff",
+-  "purple-500": "#8271f8ff",
+-  "purple-600": "#7152f4ff",
+-  "purple-700": "#623be2ff",
+-  "purple-800": "#5230c2ff",
+-  "purple-900": "#442aa1ff",
+-  "purple-1000": "#361f83ff",
+-  "purple-1100": "#2b1b6aff",
+-  "purple-1200": "#221358ff",
+-  "pink-100": "#fdecf3ff",
+-  "pink-200": "#f7d5e4ff",
+-  "pink-300": "#fabcd8ff",
+-  "pink-400": "#f799c6ff",
+-  "pink-500": "#f26cb2ff",
+-  "pink-600": "#f64aabff",
+-  "pink-700": "#e4429eff",
+-  "pink-800": "#c83d8bff",
+-  "pink-900": "#aa3576ff",
+-  "pink-1000": "#8c2d61ff",
+-  "pink-1100": "#6f284fff",
+-  "pink-1200": "#5c1d3fff"
+- },
+- "light": {
+-  "agent-build-solid": "blue-800",
+-  "agent-explore-solid": "yellow-900",
+-  "agent-plan-solid": "pink-800",
+-  "agent-review-solid": "green-800",
+-  "agent-writer-solid": "purple-700",
+-  "avatar-bg-blue": "#3250dfff",
+-  "avatar-bg-cyan": "#0096b8ff",
+-  "avatar-bg-gray": "#5c5c5cff",
+-  "avatar-bg-green": "#2eaf5aff",
+-  "avatar-bg-orange": "#ee7330ff",
+-  "avatar-bg-pink": "#e4429eff",
+-  "avatar-bg-purple": "#623be2ff",
+-  "avatar-bg-red": "#d92e3cff",
+-  "avatar-bg-yellow": "#e7af36ff",
+-  "avatar-border-blue": "#2c47c8ff",
+-  "avatar-border-cyan": "#007d9bff",
+-  "avatar-border-gray": "#3a3a3aff",
+-  "avatar-border-green": "#198b43ff",
+-  "avatar-border-orange": "#d16427ff",
+-  "avatar-border-pink": "#c83d8bff",
+-  "avatar-border-purple": "#5230c2ff",
+-  "avatar-border-red": "#b82d35ff",
+-  "avatar-border-yellow": "#cb9f34ff",
+-  "avatar-fg": "#ffffffff",
+-  "background-bg-accent": "blue-600",
+-  "background-bg-base": "grey-50",
+-  "background-bg-button-neutral": "grey-50",
+-  "background-bg-code-path": "cyan-100",
+-  "background-bg-contrast": "grey-1000",
+-  "background-bg-deep": "grey-100",
+-  "background-bg-icon-button-contrast": "grey-1000",
+-  "background-bg-inverse": "grey-1100",
+-  "background-bg-layer-01": "grey-100",
+-  "background-bg-layer-02": "grey-200",
+-  "background-bg-layer-03": "grey-300",
+-  "background-bg-layer-04": "grey-400",
+-  "border-border-base": "alpha-dark-10",
+-  "border-border-focus": "blue-500",
+-  "border-border-inverse": "grey-1000",
+-  "border-border-muted": "alpha-dark-8",
+-  "border-border-strong": "alpha-dark-20",
+-  "icon-icon-accent": "blue-600",
+-  "icon-icon-accent-hover": "blue-700",
+-  "icon-icon-base": "grey-800",
+-  "icon-icon-contrast": "grey-100",
+-  "icon-icon-faint": "grey-500",
+-  "icon-icon-inverse": "grey-50",
+-  "icon-icon-muted": "grey-600",
+-  "illustration-illustration-layer-01": "grey-300",
+-  "illustration-illustration-layer-02": "grey-400",
+-  "illustration-illustration-layer-03": "grey-500",
+-  "overlay-gradient-depth-overlay-depth-bot": "alpha-light-0",
+-  "overlay-gradient-depth-overlay-depth-top": "alpha-light-100",
+-  "overlay-simple-overlay-contrast-hover": "alpha-light-12",
+-  "overlay-simple-overlay-contrast-pressed": "alpha-light-24",
+-  "overlay-simple-overlay-hover": "alpha-dark-4",
+-  "overlay-simple-overlay-pressed": "alpha-dark-8",
+-  "overlay-simple-overlay-scrim": "alpha-dark-40",
+-  "overlay-simple-tab-active-scrim": "#fafafa00",
+-  "overlay-simple-tab-hover-scrim": "#eeeeee00",
+-  "overlay-simple-tab-scrim": "#fafafa00",
+-  "state-bg-danger": "red-100",
+-  "state-bg-info": "blue-200",
+-  "state-bg-success": "green-100",
+-  "state-bg-warning": "yellow-100",
+-  "state-border-danger": "red-300",
+-  "state-border-info": "blue-300",
+-  "state-border-success": "green-300",
+-  "state-border-warning": "yellow-300",
+-  "state-fg-danger": "red-800",
+-  "state-fg-info": "blue-800",
+-  "state-fg-success": "green-800",
+-  "state-fg-warning": "yellow-800",
+-  "text-text-accent": "blue-600",
+-  "text-text-accent-hover": "blue-700",
+-  "text-text-base": "grey-1100",
+-  "text-text-code-accent": "blue-900",
+-  "text-text-code-path": "blue-900",
+-  "text-text-contrast": "grey-50",
+-  "text-text-faint": "grey-600",
+-  "text-text-inverse": "grey-50",
+-  "text-text-muted": "grey-700"
+- },
+- "dark": {
+-  "agent-build-solid": "blue-300",
+-  "agent-explore-solid": "yellow-300",
+-  "agent-plan-solid": "pink-400",
+-  "agent-review-solid": "green-300",
+-  "agent-writer-solid": "purple-400",
+-  "avatar-bg-blue": "#263fa9ff",
+-  "avatar-bg-cyan": "#005a6eff",
+-  "avatar-bg-gray": "#5c5c5cff",
+-  "avatar-bg-green": "#196130ff",
+-  "avatar-bg-orange": "#723d22ff",
+-  "avatar-bg-pink": "#8c2d61ff",
+-  "avatar-bg-purple": "#361f83ff",
+-  "avatar-bg-red": "#7a1f23ff",
+-  "avatar-bg-yellow": "#68552bff",
+-  "avatar-border-blue": "#7698fdff",
+-  "avatar-border-cyan": "#0096b8ff",
+-  "avatar-border-gray": "#aeaeaeff",
+-  "avatar-border-green": "#49c970ff",
+-  "avatar-border-orange": "#ff8648ff",
+-  "avatar-border-pink": "#e4429eff",
+-  "avatar-border-purple": "#7152f4ff",
+-  "avatar-border-red": "#d92e3cff",
+-  "avatar-border-yellow": "#e7af36ff",
+-  "avatar-fg": "#ffffffff",
+-  "background-bg-accent": "blue-600",
+-  "background-bg-base": "grey-1100",
+-  "background-bg-button-neutral": "alpha-light-6",
+-  "background-bg-code-path": "cyan-1200",
+-  "background-bg-contrast": "grey-700",
+-  "background-bg-deep": "grey-1200",
+-  "background-bg-icon-button-contrast": "grey-400",
+-  "background-bg-inverse": "grey-50",
+-  "background-bg-layer-01": "grey-1000",
+-  "background-bg-layer-02": "grey-900",
+-  "background-bg-layer-03": "grey-800",
+-  "background-bg-layer-04": "grey-700",
+-  "border-border-base": "alpha-light-10",
+-  "border-border-focus": "blue-400",
+-  "border-border-inverse": "grey-100",
+-  "border-border-muted": "alpha-light-8",
+-  "border-border-strong": "alpha-light-20",
+-  "icon-icon-accent": "blue-400",
+-  "icon-icon-accent-hover": "blue-300",
+-  "icon-icon-base": "grey-400",
+-  "icon-icon-contrast": "grey-100",
+-  "icon-icon-faint": "grey-700",
+-  "icon-icon-inverse": "grey-1100",
+-  "icon-icon-muted": "grey-600",
+-  "illustration-illustration-layer-01": "grey-900",
+-  "illustration-illustration-layer-02": "grey-800",
+-  "illustration-illustration-layer-03": "grey-700",
+-  "overlay-gradient-depth-overlay-depth-bot": "alpha-light-0",
+-  "overlay-gradient-depth-overlay-depth-top": "alpha-light-100",
+-  "overlay-simple-overlay-contrast-hover": "alpha-dark-24",
+-  "overlay-simple-overlay-contrast-pressed": "alpha-dark-40",
+-  "overlay-simple-overlay-hover": "alpha-light-6",
+-  "overlay-simple-overlay-pressed": "alpha-light-10",
+-  "overlay-simple-overlay-scrim": "alpha-dark-60",
+-  "overlay-simple-tab-active-scrim": "#24242400",
+-  "overlay-simple-tab-hover-scrim": "#3a3a3a00",
+-  "overlay-simple-tab-scrim": "#08080800",
+-  "state-bg-danger": "red-1200",
+-  "state-bg-info": "blue-1200",
+-  "state-bg-success": "green-1200",
+-  "state-bg-warning": "yellow-1200",
+-  "state-border-danger": "red-900",
+-  "state-border-info": "blue-900",
+-  "state-border-success": "green-900",
+-  "state-border-warning": "yellow-900",
+-  "state-fg-danger": "red-500",
+-  "state-fg-info": "blue-500",
+-  "state-fg-success": "green-500",
+-  "state-fg-warning": "yellow-500",
+-  "text-text-accent": "blue-400",
+-  "text-text-accent-hover": "blue-300",
+-  "text-text-base": "grey-100",
+-  "text-text-code-accent": "blue-400",
+-  "text-text-code-path": "blue-300",
+-  "text-text-contrast": "grey-50",
+-  "text-text-faint": "grey-600",
+-  "text-text-inverse": "grey-1100",
+-  "text-text-muted": "grey-500"
+- },
+- "numbers": {
+-  "radius-panel": 10,
+-  "radius-row": 6,
+-  "inset-shell": 8,
+-  "container-session": 744
+- }
+-}
++  "name": "JARVIS",
++  "blend": {
++    "mode": "srgb",
++    "over": "background-bg-base"
++  },
++  "palette": {
++    "grey-50": "#ffffffff",
++    "grey-100": "#f3f8f8ff",
++    "grey-200": "#e3eceeff",
++    "grey-300": "#d3e0e3ff",
++    "grey-400": "#c0d0d5ff",
++    "grey-500": "#a5b9c2ff",
++    "grey-600": "#7a929dff",
++    "grey-700": "#4a626dff",
++    "grey-800": "#38525fff",
++    "grey-900": "#2b4555ff",
++    "grey-1000": "#203847ff",
++    "grey-1100": "#14232eff",
++    "grey-1200": "#0e1a23ff",
++    "alpha-dark-100": "#000000ff",
++    "alpha-dark-90": "#000000e5",
++    "alpha-dark-80": "#000000cc",
++    "alpha-dark-70": "#000000b2",
++    "alpha-dark-60": "#00000099",
++    "alpha-dark-50": "#00000080",
++    "alpha-dark-40": "#00000066",
++    "alpha-dark-30": "#0000004d",
++    "alpha-dark-24": "#0000003d",
++    "alpha-dark-20": "#00000033",
++    "alpha-dark-16": "#00000029",
++    "alpha-dark-14": "#00000024",
++    "alpha-dark-12": "#0000001f",
++    "alpha-dark-10": "#0000001a",
++    "alpha-dark-8": "#00000014",
++    "alpha-dark-6": "#0000000f",
++    "alpha-dark-4": "#0000000a",
++    "alpha-dark-2": "#00000005",
++    "alpha-dark-0": "#00000000",
++    "alpha-light-100": "#ffffffff",
++    "alpha-light-90": "#ffffffe5",
++    "alpha-light-80": "#ffffffcc",
++    "alpha-light-70": "#ffffffb2",
++    "alpha-light-60": "#ffffff99",
++    "alpha-light-50": "#ffffff80",
++    "alpha-light-40": "#ffffff66",
++    "alpha-light-30": "#ffffff4d",
++    "alpha-light-24": "#ffffff3d",
++    "alpha-light-20": "#ffffff33",
++    "alpha-light-16": "#ffffff29",
++    "alpha-light-14": "#ffffff24",
++    "alpha-light-12": "#ffffff1f",
++    "alpha-light-10": "#ffffff1a",
++    "alpha-light-8": "#ffffff14",
++    "alpha-light-6": "#ffffff0f",
++    "alpha-light-4": "#ffffff0a",
++    "alpha-light-2": "#ffffff05",
++    "alpha-light-0": "#ffffff00",
++    "red-100": "#fcecebff",
++    "red-200": "#f6d5d3ff",
++    "red-300": "#f2bbb7ff",
++    "red-400": "#f29b96ff",
++    "red-500": "#f17471ff",
++    "red-600": "#f1484fff",
++    "red-700": "#d92e3cff",
++    "red-800": "#b82d35ff",
++    "red-900": "#97252bff",
++    "red-1000": "#7a1f23ff",
++    "red-1100": "#5f1a1cff",
++    "red-1200": "#461516ff",
++    "orange-100": "#fdf2edff",
++    "orange-200": "#ffe7dcff",
++    "orange-300": "#ffd8c6ff",
++    "orange-400": "#ffc1a4ff",
++    "orange-500": "#ffa478ff",
++    "orange-600": "#ff8648ff",
++    "orange-700": "#ee7330ff",
++    "orange-800": "#d16427ff",
++    "orange-900": "#b35624ff",
++    "orange-1000": "#954c27ff",
++    "orange-1100": "#723d22ff",
++    "orange-1200": "#5a2c14ff",
++    "yellow-100": "#fefaecff",
++    "yellow-200": "#fcefd0ff",
++    "yellow-300": "#f7e5b5ff",
++    "yellow-400": "#f3da9bff",
++    "yellow-500": "#f2cf76ff",
++    "yellow-600": "#f6c251ff",
++    "yellow-700": "#e7af36ff",
++    "yellow-800": "#cb9f34ff",
++    "yellow-900": "#ac8833ff",
++    "yellow-1000": "#8e7231ff",
++    "yellow-1100": "#68552bff",
++    "yellow-1200": "#4b4025ff",
++    "green-100": "#e7f9eaff",
++    "green-200": "#d0f0d5ff",
++    "green-300": "#b8e9c1ff",
++    "green-400": "#96e3a6ff",
++    "green-500": "#6bd586ff",
++    "green-600": "#49c970ff",
++    "green-700": "#2eaf5aff",
++    "green-800": "#198b43ff",
++    "green-900": "#1d783cff",
++    "green-1000": "#196130ff",
++    "green-1100": "#164c26ff",
++    "green-1200": "#14361dff",
++    "cyan-100": "#e2f7fbff",
++    "cyan-200": "#c4edf4ff",
++    "cyan-300": "#a3e4efff",
++    "cyan-400": "#65d9ebff",
++    "cyan-500": "#00c5dfff",
++    "cyan-600": "#00abcfff",
++    "cyan-700": "#0096b8ff",
++    "cyan-800": "#007d9bff",
++    "cyan-900": "#006c85ff",
++    "cyan-1000": "#005a6eff",
++    "cyan-1100": "#004756ff",
++    "cyan-1200": "#00353fff",
++    "blue-100": "#f5f8ffff",
++    "blue-200": "#ecf1feff",
++    "blue-300": "#c3d4fdff",
++    "blue-400": "#a2bcffff",
++    "blue-500": "#7698fdff",
++    "blue-600": "#3b5cf6ff",
++    "blue-700": "#0b34f4ff",
++    "blue-800": "#3250dfff",
++    "blue-900": "#2c47c8ff",
++    "blue-1000": "#263fa9ff",
++    "blue-1100": "#22388fff",
++    "blue-1200": "#021945ff",
++    "purple-100": "#ebecfeff",
++    "purple-200": "#d5d5fcff",
++    "purple-300": "#b9b8f5ff",
++    "purple-400": "#9e99f7ff",
++    "purple-500": "#8271f8ff",
++    "purple-600": "#7152f4ff",
++    "purple-700": "#623be2ff",
++    "purple-800": "#5230c2ff",
++    "purple-900": "#442aa1ff",
++    "purple-1000": "#361f83ff",
++    "purple-1100": "#2b1b6aff",
++    "purple-1200": "#221358ff",
++    "pink-100": "#fdecf3ff",
++    "pink-200": "#f7d5e4ff",
++    "pink-300": "#fabcd8ff",
++    "pink-400": "#f799c6ff",
++    "pink-500": "#f26cb2ff",
++    "pink-600": "#f64aabff",
++    "pink-700": "#e4429eff",
++    "pink-800": "#c83d8bff",
++    "pink-900": "#aa3576ff",
++    "pink-1000": "#8c2d61ff",
++    "pink-1100": "#6f284fff",
++    "pink-1200": "#5c1d3fff"
++  },
++  "light": {
++    "agent-build-solid": "blue-800",
++    "agent-explore-solid": "yellow-900",
++    "agent-plan-solid": "pink-800",
++    "agent-review-solid": "green-800",
++    "agent-writer-solid": "purple-700",
++    "avatar-bg-blue": "#3250dfff",
++    "avatar-bg-cyan": "#0096b8ff",
++    "avatar-bg-gray": "#5c5c5cff",
++    "avatar-bg-green": "#2eaf5aff",
++    "avatar-bg-orange": "#ee7330ff",
++    "avatar-bg-pink": "#e4429eff",
++    "avatar-bg-purple": "#623be2ff",
++    "avatar-bg-red": "#d92e3cff",
++    "avatar-bg-yellow": "#e7af36ff",
++    "avatar-border-blue": "#2c47c8ff",
++    "avatar-border-cyan": "#007d9bff",
++    "avatar-border-gray": "#3a3a3aff",
++    "avatar-border-green": "#198b43ff",
++    "avatar-border-orange": "#d16427ff",
++    "avatar-border-pink": "#c83d8bff",
++    "avatar-border-purple": "#5230c2ff",
++    "avatar-border-red": "#b82d35ff",
++    "avatar-border-yellow": "#cb9f34ff",
++    "avatar-fg": "#ffffffff",
++    "background-bg-accent": "#74610fff",
++    "background-bg-base": "#f3f8f8ff",
++    "background-bg-button-neutral": "grey-50",
++    "background-bg-code-path": "cyan-100",
++    "background-bg-contrast": "grey-1000",
++    "background-bg-deep": "#e3eceeff",
++    "background-bg-icon-button-contrast": "grey-1000",
++    "background-bg-inverse": "grey-1100",
++    "background-bg-layer-01": "#e3eceeff",
++    "background-bg-layer-02": "#d8e4e7ff",
++    "background-bg-layer-03": "#cbd9ddff",
++    "background-bg-layer-04": "#b3c6ccff",
++    "border-border-base": "alpha-dark-10",
++    "border-border-focus": "#74610fff",
++    "border-border-inverse": "grey-1000",
++    "border-border-muted": "alpha-dark-8",
++    "border-border-strong": "alpha-dark-20",
++    "icon-icon-accent": "#74610fff",
++    "icon-icon-accent-hover": "#5c4d0bff",
++    "icon-icon-base": "grey-800",
++    "icon-icon-contrast": "grey-100",
++    "icon-icon-faint": "grey-500",
++    "icon-icon-inverse": "grey-50",
++    "icon-icon-muted": "grey-600",
++    "illustration-illustration-layer-01": "grey-300",
++    "illustration-illustration-layer-02": "grey-400",
++    "illustration-illustration-layer-03": "grey-500",
++    "overlay-gradient-depth-overlay-depth-bot": "alpha-light-0",
++    "overlay-gradient-depth-overlay-depth-top": "alpha-light-100",
++    "overlay-simple-overlay-contrast-hover": "alpha-light-12",
++    "overlay-simple-overlay-contrast-pressed": "alpha-light-24",
++    "overlay-simple-overlay-hover": "alpha-dark-4",
++    "overlay-simple-overlay-pressed": "alpha-dark-8",
++    "overlay-simple-overlay-scrim": "alpha-dark-40",
++    "overlay-simple-tab-active-scrim": "#fafafa00",
++    "overlay-simple-tab-hover-scrim": "#eeeeee00",
++    "overlay-simple-tab-scrim": "#fafafa00",
++    "state-bg-danger": "red-100",
++    "state-bg-info": "blue-200",
++    "state-bg-success": "green-100",
++    "state-bg-warning": "yellow-100",
++    "state-border-danger": "red-300",
++    "state-border-info": "blue-300",
++    "state-border-success": "green-300",
++    "state-border-warning": "yellow-300",
++    "state-fg-danger": "red-800",
++    "state-fg-info": "blue-800",
++    "state-fg-success": "green-800",
++    "state-fg-warning": "yellow-800",
++    "text-text-accent": "#74610fff",
++    "text-text-accent-hover": "#5c4d0bff",
++    "text-text-base": "#15262fff",
++    "text-text-code-accent": "#74610fff",
++    "text-text-code-path": "#1f59bdff",
++    "text-text-contrast": "grey-50",
++    "text-text-faint": "#6d8590ff",
++    "text-text-inverse": "grey-50",
++    "text-text-muted": "#4a626dff"
++  },
++  "dark": {
++    "agent-build-solid": "#86b6ffff",
++    "agent-explore-solid": "yellow-300",
++    "agent-plan-solid": "#f5a867ff",
++    "agent-review-solid": "green-300",
++    "agent-writer-solid": "purple-400",
++    "avatar-bg-blue": "#263fa9ff",
++    "avatar-bg-cyan": "#005a6eff",
++    "avatar-bg-gray": "#5c5c5cff",
++    "avatar-bg-green": "#196130ff",
++    "avatar-bg-orange": "#723d22ff",
++    "avatar-bg-pink": "#8c2d61ff",
++    "avatar-bg-purple": "#361f83ff",
++    "avatar-bg-red": "#7a1f23ff",
++    "avatar-bg-yellow": "#68552bff",
++    "avatar-border-blue": "#7698fdff",
++    "avatar-border-cyan": "#0096b8ff",
++    "avatar-border-gray": "#aeaeaeff",
++    "avatar-border-green": "#49c970ff",
++    "avatar-border-orange": "#ff8648ff",
++    "avatar-border-pink": "#e4429eff",
++    "avatar-border-purple": "#7152f4ff",
++    "avatar-border-red": "#d92e3cff",
++    "avatar-border-yellow": "#e7af36ff",
++    "avatar-fg": "#ffffffff",
++    "background-bg-accent": "#7a6614ff",
++    "background-bg-base": "#14232eff",
++    "background-bg-button-neutral": "alpha-light-6",
++    "background-bg-code-path": "cyan-1200",
++    "background-bg-contrast": "grey-700",
++    "background-bg-deep": "#0e1a23ff",
++    "background-bg-icon-button-contrast": "grey-400",
++    "background-bg-inverse": "grey-50",
++    "background-bg-layer-01": "#1a2d3aff",
++    "background-bg-layer-02": "#233b4aff",
++    "background-bg-layer-03": "#2c4656ff",
++    "background-bg-layer-04": "#38525fff",
++    "border-border-base": "alpha-light-10",
++    "border-border-focus": "#f2e6b8ff",
++    "border-border-inverse": "grey-100",
++    "border-border-muted": "alpha-light-8",
++    "border-border-strong": "alpha-light-20",
++    "icon-icon-accent": "#f2e6b8ff",
++    "icon-icon-accent-hover": "#fbf3d2ff",
++    "icon-icon-base": "grey-400",
++    "icon-icon-contrast": "grey-100",
++    "icon-icon-faint": "grey-700",
++    "icon-icon-inverse": "grey-1100",
++    "icon-icon-muted": "grey-600",
++    "illustration-illustration-layer-01": "grey-900",
++    "illustration-illustration-layer-02": "grey-800",
++    "illustration-illustration-layer-03": "grey-700",
++    "overlay-gradient-depth-overlay-depth-bot": "alpha-light-0",
++    "overlay-gradient-depth-overlay-depth-top": "alpha-light-100",
++    "overlay-simple-overlay-contrast-hover": "alpha-dark-24",
++    "overlay-simple-overlay-contrast-pressed": "alpha-dark-40",
++    "overlay-simple-overlay-hover": "alpha-light-6",
++    "overlay-simple-overlay-pressed": "alpha-light-10",
++    "overlay-simple-overlay-scrim": "alpha-dark-60",
++    "overlay-simple-tab-active-scrim": "#24242400",
++    "overlay-simple-tab-hover-scrim": "#3a3a3a00",
++    "overlay-simple-tab-scrim": "#08080800",
++    "state-bg-danger": "red-1200",
++    "state-bg-info": "blue-1200",
++    "state-bg-success": "green-1200",
++    "state-bg-warning": "yellow-1200",
++    "state-border-danger": "red-900",
++    "state-border-info": "blue-900",
++    "state-border-success": "green-900",
++    "state-border-warning": "yellow-900",
++    "state-fg-danger": "red-500",
++    "state-fg-info": "blue-500",
++    "state-fg-success": "green-500",
++    "state-fg-warning": "yellow-500",
++    "text-text-accent": "#f2e6b8ff",
++    "text-text-accent-hover": "#fbf3d2ff",
++    "text-text-base": "#e9f0f2ff",
++    "text-text-code-accent": "#f2e6b8ff",
++    "text-text-code-path": "#86b6ffff",
++    "text-text-contrast": "grey-50",
++    "text-text-faint": "#7f98a3ff",
++    "text-text-inverse": "grey-1100",
++    "text-text-muted": "#a5b9c2ff"
++  },
++  "numbers": {
++    "radius-panel": 10,
++    "radius-row": 6,
++    "inset-shell": 8,
++    "container-session": 744
++  }
++}
+\ No newline at end of file
+diff --git a/packages/desktop/apps/desktop/src/plugin_host/runtime/sources.rs b/packages/desktop/apps/desktop/src/plugin_host/runtime/sources.rs
+index 6a2c4096..4a009418 100644
+--- a/packages/desktop/apps/desktop/src/plugin_host/runtime/sources.rs
++++ b/packages/desktop/apps/desktop/src/plugin_host/runtime/sources.rs
+@@ -523,7 +523,7 @@ pub fn scan_roots() -> Vec<(Tier, PathBuf)> {
+         } else {
+             let home = (env.home_dir)();
+             if !home.is_empty() {
+-                push(Tier::User, PathBuf::from(home).join(".config").join("opencode").join("plugins"));
++                push(Tier::User, PathBuf::from(home).join(".config").join("nonicodeai").join("plugins"));
+             }
+         }
+         tiers
+diff --git a/packages/desktop/apps/desktop/src/plugin_host/services/app_meta.rs b/packages/desktop/apps/desktop/src/plugin_host/services/app_meta.rs
+index 7fe9aff2..a9b6cd73 100644
+--- a/packages/desktop/apps/desktop/src/plugin_host/services/app_meta.rs
++++ b/packages/desktop/apps/desktop/src/plugin_host/services/app_meta.rs
+@@ -562,7 +562,7 @@ fn local_option_dirs() -> Vec<PathBuf> {
+     }
+     let home = crate::dirs::home();
+     if !home.is_empty() {
+-        push_last(PathBuf::from(&home).join(".config").join("opencode"));
++        push_last(PathBuf::from(&home).join(".config").join("nonicodeai"));
+     }
+     if let Some(cfg) = crate::dirs::config() {
+         push_last(cfg);
+diff --git a/packages/desktop/apps/desktop/src/shell/appearance/custom_themes.rs b/packages/desktop/apps/desktop/src/shell/appearance/custom_themes.rs
+index 258e95c6..c897e0ab 100644
+--- a/packages/desktop/apps/desktop/src/shell/appearance/custom_themes.rs
++++ b/packages/desktop/apps/desktop/src/shell/appearance/custom_themes.rs
+@@ -354,7 +354,7 @@ mod native {
+             .filter(|v| !v.is_empty())
+             .map(PathBuf::from)
+             .or_else(|| rune::dirs::home_from(|k| std::env::var_os(k)).map(|home| home.join(".config")))?;
+-        Some(base.join("opencode").join("themes"))
++        Some(base.join("nonicodeai").join("themes"))
+     }
+ 
+     fn parse_theme_file(path: &Path) -> Option<ThemeEntry> {
+diff --git a/packages/desktop/apps/desktop/src/shell/view/draft.rs b/packages/desktop/apps/desktop/src/shell/view/draft.rs
+index 26812ae4..034ec285 100644
+--- a/packages/desktop/apps/desktop/src/shell/view/draft.rs
++++ b/packages/desktop/apps/desktop/src/shell/view/draft.rs
+@@ -213,7 +213,7 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
+         .key("draft-content")
+         .w_full()
+         .max_w(880.0)
+-        .child(crate::egg::view::wordmark(s, p, width, above_h.map(|a| 48.0 + a), p.dark))
++        .child(crate::surfaces::marca::topo(p, width))
+         .children((!draft_pills.is_empty()).then(|| {
+             row().key("activity-lane").w_full().mt(16.0).mb(-24.0).gap(6.0).center_y().children(draft_pills)
+         }))
+diff --git a/packages/desktop/apps/desktop/src/shell/view/splash.rs b/packages/desktop/apps/desktop/src/shell/view/splash.rs
+index f55011ce..dfa2a086 100644
+--- a/packages/desktop/apps/desktop/src/shell/view/splash.rs
++++ b/packages/desktop/apps/desktop/src/shell/view/splash.rs
+@@ -632,7 +632,8 @@ pub(super) fn view(s: &App, p: &Pal, cx: &Cx<App>, safe: [f32; 4], reduced_motio
+     let (main, [mark_x, mark_y, mark_w, mark_h]) = wordmark_rect(s, cx, safe);
+ 
+     let stroke = p.icon_faint.alpha(p.icon_faint.a * 0.5);
+-    let mark = (mark_w > 0.0 && mark_h > 0.0).then(|| {
++    // NoniCodeAI: a abertura nao desenha o nome do OpenCode; a marca ja vem na tela.
++    let mark = (cfg!(test) && mark_w > 0.0 && mark_h > 0.0).then(|| {
+         // Match `main-content`'s `.paint_contained(main)` so fractional-DPI pixel snapping aligns
+         // the splash outline with `draft.rs` / `egg::view::wordmark` to 0 px.
+         el().key("first-launch-splash-stage")
+diff --git a/packages/desktop/apps/desktop/src/surfaces/marca.rs b/packages/desktop/apps/desktop/src/surfaces/marca.rs
+new file mode 100644
+index 00000000..1889fa81
+--- /dev/null
++++ b/packages/desktop/apps/desktop/src/surfaces/marca.rs
+@@ -0,0 +1,95 @@
++//! A marca do NoniCodeAI: o nome em blocos, na grade do OpenCode, e a assinatura de quem fez.
++
++use std::sync::OnceLock;
++
++use opencode_ui::palette::Pal;
++use rune::{Color, Direction, El, Path, Shape, canvas, col, el};
++
++const LARGURA: f32 = 258.0;
++const ALTURA: f32 = 42.0;
++/// `(x, y, largura, altura, vao, segunda parte do nome)`
++type Bloco = (f32, f32, f32, f32, bool, bool);
++#[rustfmt::skip]
++const BLOCOS: [Bloco; 42] = [
++    (0.0, 6, 18.0, 6, false, false),
++    (0.0, 12, 6.0, 24, false, false),
++    (18.0, 12, 6.0, 24, false, false),
++    (6.0, 18, 12.0, 18, true, false),
++    (30.0, 6, 24.0, 6, false, false),
++    (30.0, 12, 6.0, 24, false, false),
++    (48.0, 12, 6.0, 24, false, false),
++    (36.0, 30, 12.0, 6, false, false),
++    (36.0, 18, 12.0, 12, true, false),
++    (60.0, 6, 18.0, 6, false, false),
++    (60.0, 12, 6.0, 24, false, false),
++    (78.0, 12, 6.0, 24, false, false),
++    (66.0, 18, 12.0, 18, true, false),
++    (90.0, 0, 6.0, 4.2, false, false),
++    (90.0, 6, 6.0, 30, false, false),
++    (102.0, 6, 24.0, 6, false, true),
++    (102.0, 12, 6.0, 18, false, true),
++    (102.0, 30, 24.0, 6, false, true),
++    (108.0, 18, 18.0, 12, true, true),
++    (132.0, 6, 24.0, 6, false, true),
++    (132.0, 12, 6.0, 24, false, true),
++    (150.0, 12, 6.0, 24, false, true),
++    (138.0, 30, 12.0, 6, false, true),
++    (138.0, 18, 12.0, 12, true, true),
++    (162.0, 6, 18.0, 6, false, true),
++    (180.0, 0, 6.0, 36, false, true),
++    (162.0, 12, 6.0, 24, false, true),
++    (168.0, 30, 12.0, 6, false, true),
++    (168.0, 18, 12.0, 12, true, true),
++    (192.0, 6, 24.0, 6, false, true),
++    (192.0, 12, 6.0, 24, false, true),
++    (210.0, 12, 6.0, 12, false, true),
++    (198.0, 18, 12.0, 6, false, true),
++    (198.0, 30, 18.0, 6, false, true),
++    (198.0, 24, 18.0, 6, true, true),
++    (222.0, 6, 24.0, 6, false, true),
++    (222.0, 12, 6.0, 24, false, true),
++    (240.0, 12, 6.0, 24, false, true),
++    (228.0, 18, 12.0, 6, false, true),
++    (228.0, 24, 12.0, 12, true, true),
++    (252.0, 0, 6.0, 4.2, false, true),
++    (252.0, 6, 6.0, 30, false, true),
++];
++
++/// "Noni Alves" na letra Mr Dafoe (SIL Open Font License), ja em contorno.
++const ASSINATURA: &str = "M88 4.4Q90.9 2 94.6 2Q98.3 2 98.3 3.5Q98.3 4.1 97.4 5.3Q96.6 7.1 89.9 18.9Q72.4 49.5 72.4 59.7Q72.4 60.5 72.8 60.5Q73.4 60.5 74.8 58.5Q78.9 51.4 85.3 42.2Q91.7 33 97.4 26Q103.1 19 110.3 12.9Q117.5 6.8 123.4 5.3Q133.2 3.7 136.1 3.7Q136.4 3.8 136.4 4.2Q136.4 4.5 135.3 5.1Q124 11.4 107.2 29.1Q90.5 46.7 77 65.3Q73.4 71.4 71.4 72.9Q69.4 74.4 66.6 74.4Q61.4 74.4 61.4 63.4Q61.4 58.6 63.3 53.6Q70.3 34.9 76.4 26.8Q79.8 21.8 79.8 21.3Q79.8 21 78.6 22.5Q53.7 53.8 43.4 63.5Q36.3 70.9 27.3 78.7Q18.3 86.5 12.9 89.4Q11.2 90.8 9.3 90.8Q7.4 90.8 4.7 89.2Q2 87.6 2 85.5Q2 84.4 3.2 83.5L19.6 69.7Q21.1 68.4 21.4 68.4Q21.8 68.4 21.8 68.8Q21.8 69.1 21.5 69.7Q21.2 70.3 20.5 71Q19.9 71.7 19.2 72.3L17.5 74.1Q14.4 77.2 14.4 77.6Q14.4 77.9 14.6 77.9Q14.8 77.9 15.6 77.3Q25.2 70.7 43.3 52.5Q61.4 34.2 74.7 19.3ZM95.4 64.7Q98.6 64.7 103.3 60.5Q108 56.3 108.2 54.7Q107 53.7 105.7 51.1Q104.3 48.4 104.2 48.4Q101.1 51.3 98.7 55.1Q94.9 61.5 94.9 63.9Q94.9 64.7 95.4 64.7ZM117 40.2Q116 40.2 112.8 43.3Q109.7 46.4 109.7 47.6Q109.7 47.9 110.3 48.8Q110.9 49.7 111.2 49.7Q112.9 49.7 115.1 45.6Q117.2 41.5 117.2 40.9Q117.2 40.2 117 40.2ZM117.2 53.1Q120 53.1 126 49.7Q131.9 46.3 136.4 42.9L140.9 39.4Q141.8 40.1 141.8 41.1Q141.8 42.1 140.9 42.9Q124.4 58.2 115.9 58.2Q115.3 58.2 114.1 58Q102.8 71.1 94.7 71.1Q89.3 70.3 87.9 67.3Q87.1 65.8 87.1 63.5Q87.1 56.9 94.7 47.8Q102.3 38.6 113.8 34.3Q114.8 34.3 115.3 34.8Q115.8 35.2 116.2 35.3Q116.6 35.3 117.2 34.9Q117.9 34.4 119 34.4Q120.1 34.3 121.3 35.6Q122.9 36.9 122.9 38.8Q122.9 44.4 117.2 53.1ZM144.4 36Q145.2 36 147.1 36.8Q148.9 37.6 148.9 38.6Q148.9 39.3 148.4 40L140.9 50.4Q139.6 52 139.6 52.2Q139.6 52.4 139.7 52.4L140.2 52.1Q151.8 44 159.3 37.9Q160.7 36.9 161.6 36.9Q162.6 36.9 162.9 37.1L165.7 37.9Q166.7 38.4 166.7 39.2Q166.7 40 166.3 40.5Q164.4 42.6 161.9 45.3Q159.5 47.9 158.3 49.3Q157.1 50.6 155.6 52.3Q154.1 54 153.4 54.9Q152.8 55.8 152 57Q151.2 58.1 150.9 58.9Q150.3 61.2 150.3 62.9Q150.3 63.8 151.4 63.8Q152.6 63.8 155.6 62.4Q158.7 61 162.9 58.1Q167.2 55.2 174.2 49.9Q181.3 44.5 186.6 40.8Q187.5 41.5 187.5 42.5Q187.5 43.5 186.6 44.3Q183.4 47.4 178.5 52.1Q173.6 56.7 163.6 64.5Q153.5 72.3 149.5 72.3Q141.8 72.3 141.8 64.1Q141.8 61 144.2 57.6L148.5 51.7Q149.1 50.8 149.1 50.7Q149.1 50.5 148.5 51Q131.1 65.5 126.3 68Q125.5 68.5 124.3 68.5Q121 68.5 121 65.5Q121 64.5 121.5 63.7Q128.9 56.9 131.9 52.6Q134.3 50.2 136.9 45.9Q139.6 41.6 141.4 38.8Q143.3 36 144.4 36ZM203.6 19.6Q204.6 19.6 204.9 20Q206.3 21.7 206.3 22.8Q206.3 23.8 205.7 24.6Q205.1 25.3 204.2 26.3Q203.4 27.2 200.9 28.9Q198.3 30.5 195.9 30.5Q194.1 30.2 194.1 28.3Q194.1 25.3 197.7 22.5Q201.3 19.6 203.6 19.6ZM179.6 59Q178.8 60.4 178.8 61.5Q178.8 62.6 180 62.6Q180.7 62.6 182.4 62Q201.1 52.2 219 38.9Q219.9 39.6 219.9 40.6Q219.9 41.6 218.9 42.5Q217.9 43.4 216.1 45.1Q214.2 46.8 209 51.2Q203.8 55.6 199.3 59.2Q187.5 68.7 181.9 70.4Q180.1 70.9 178 70.9Q170.3 70.9 170.3 62.7Q170.3 59.5 173.8 53.6Q177.3 47.6 181 43.1Q184.7 38.5 185.9 38Q187.7 36.9 189.8 36.9Q191.9 36.9 193.8 37.7Q194.4 38 194.4 38.5Q194.4 39 193.4 40Q192.5 41 190.6 43.1Q188.6 45.2 184.8 50.4Q180.9 55.5 179.6 59ZM251.6 53.9Q251.7 53.5 251.7 53.3Q251.7 53.1 251.6 53.1Q251.4 53.1 251 53.6Q250.5 54.1 249.8 55Q249.1 55.9 246.9 58.4Q244.6 60.9 242.2 63.1Q235.7 69.3 229.2 72.6Q227.6 73.4 225.7 73.4Q218.4 73.4 218.4 62.4Q218.4 52.6 227.7 38.8Q232.1 32.4 238.3 26.3Q244.4 20.1 251.3 15.3Q258.2 10.5 266.3 7.6Q274.4 4.6 282.1 4.6Q283.4 4.6 285.6 5.5Q289.3 7.1 289.3 8.9Q289.3 9.9 288 10Q287.5 10 287.5 10.4Q287.5 10.8 289 12Q290.4 13.1 290.4 14.2Q290.4 15.2 289.7 16Q284.7 21.5 281.7 25.2Q278.7 28.8 277.2 30.6Q275.6 32.4 273.7 34.8Q271.7 37.1 269.3 40.7Q266.9 44.2 264.9 47.7Q260.3 56.2 260.3 63.3Q260.3 70.3 261.6 76.7Q262.9 83 264.3 84.4Q264.3 84.7 263.6 84.7Q259 84.7 255.7 81.1Q249.7 74.4 249.7 63.5Q249.7 59.6 251.6 53.9ZM264.7 31.4 283.9 12.1Q284.6 11.4 284.6 11.1Q284.6 10.8 284.1 10.8Q276.4 12 267.8 17.1Q259.2 22.2 252.2 28.9Q245.2 35.6 239.3 42.6Q233.4 49.6 230.2 55.2Q226.9 60.8 226.9 63.2Q226.9 63.6 227.5 63.6Q228 63.6 229.6 62.9Q231.2 62.1 240.7 54.1Q250.1 46 264.7 31.4ZM282.3 62.5Q285.6 62.5 295.3 56.6Q305.1 50.7 313.1 44.8L321.2 38.9Q322.1 39.6 322.1 40.6Q322.1 41.6 321.1 42.5Q320.1 43.4 318.2 45.1Q316.4 46.8 311.2 51.2Q306 55.6 301.5 59.2Q289.7 68.7 284.1 70.4Q282.3 70.9 280.4 70.9Q278.5 70.9 277.4 70.6Q276.3 70.3 275 69.3Q272.4 67.1 272.4 59.5Q272.4 57.4 274.2 53.1Q276 48.8 280.1 42.7Q284.3 36.6 289.8 30.5Q295.4 24.4 303.9 18.3Q312.5 12.2 322.2 8.4Q323.7 7.9 324.9 7.9Q326.1 7.9 327.1 9Q328.1 10 328.5 11.1L329 12.1Q329 14.4 321.9 22.2Q314.6 30.3 305 37.7Q295.5 45 287.3 50.2Q280.6 54.6 280.6 59.4Q280.6 62.5 282.3 62.5ZM291.3 41.8Q293.8 41.8 306.4 29.5Q319.1 17.2 319.1 15.8L319 15.6L317.3 16.4Q312.1 19.8 303.4 28Q294.8 36.2 291.5 40.8Q291.1 41.3 291.1 41.6Q291.1 41.8 291.3 41.8ZM324.8 40.3Q314.4 51.1 309.7 59.8Q308.8 61.7 308.8 62.6Q308.8 63.5 309.3 63.5Q311.2 63.5 317.6 58Q323.9 52.5 330.1 44.7Q336.2 36.8 336.7 31.5Q336.7 29.8 337.2 29.8Q337.5 29.8 337.9 30.6Q340.1 34.2 340.1 37Q340.1 42.3 333.4 50.5Q326.7 58.7 318.2 64.8Q309.8 70.8 304.8 70.8Q299.7 70.8 299.7 65.8Q299.7 63.4 301.6 59.7Q303.6 55.9 306.3 52.3Q311.9 45 316.4 40.5L318.4 38.5Q320.4 36.1 321.5 36.1Q322.6 36.1 324.2 36.7Q325.8 37.2 325.8 38.3Q325.8 39.3 324.8 40.3ZM361.8 38.9Q359.2 38.9 353 44.3Q346.8 49.6 346.8 50.8Q346.8 51 347.1 51Q349.3 51 355.9 46.1Q362.4 41.2 362.4 39.4Q362.4 38.9 361.8 38.9ZM340.5 70.9Q332.8 70.9 332.8 61.5Q332.8 55.6 338 49Q343.1 42.3 350.1 38.1Q357.1 33.8 362.5 33.8Q364.9 33.8 367 35.7Q369 37.6 369 39.4Q369 42.7 364.3 46.9Q359.6 51 354.5 53.6Q349.3 56.1 347.6 56.1Q346 56.1 345.2 54.6Q344.8 54.3 344.1 54.3Q343.4 54.3 341.8 57Q340.2 59.6 340.2 61.3Q340.2 62.9 341.4 63.3Q349 63.3 357.9 58.9Q366.8 54.4 382.5 43.2Q383.6 42.4 385.9 40.8Q388.1 39.2 388.5 38.9Q389.4 39.6 389.4 40.6Q389.4 41.6 388.5 42.4Q383.5 47.4 375.6 53.6Q367.6 59.8 357.3 65.4Q347 70.9 340.5 70.9ZM390.8 42Q390.8 41.3 389.8 41.3Q388.7 41.3 387.3 42.4L374.2 52.5Q372.8 53.3 371 53.3Q369.2 53.3 369.2 52Q369.2 51.1 369.4 50.8Q369.7 50.5 370.9 49.8Q378.3 44.7 391.1 33.2Q392.6 31.2 393.8 31.2Q395 31.2 397.8 32Q400.6 32.7 400.6 33.7Q400.6 39.7 399.5 44.6Q398.4 49.5 397.2 52.1Q396.1 54.6 396.1 54.8Q396.1 55 396.3 55Q396.5 55 397.1 54.7Q404.6 50.9 416.2 42.3L418.6 40.5Q419.5 41.2 419.5 42.2Q419.5 43.2 418.6 44Q418.4 44 413.4 48.2Q408.5 52.4 402.4 57.4Q396.4 62.3 389.5 66.4Q382.6 70.5 378.8 70.5Q369.4 70.5 369.4 59.2Q369.4 58.3 370.1 57.6Q370.9 56.8 372.1 56.8Q372.1 57.3 372.6 58.4Q373.2 59.4 373.8 60.1Q375.6 61.8 379 61.8Q382.5 61.8 385.4 57.6Q388.4 53.3 389.6 49Q390.8 44.6 390.8 42Z";
++const ASSINATURA_TAM: [f32; 2] = [422.0, 93.0];
++
++fn cor(escuro: &str, claro: &str, p: &Pal) -> Color {
++    rune::color::hex(if p.dark { escuro } else { claro }).unwrap_or(p.text)
++}
++
++/// O nome com `largura` pontos.
++pub(crate) fn nome(p: &Pal, largura: f32) -> El {
++    let k = largura / LARGURA;
++    let mut logo = el().key("marca-nome").role("img").label("NoniCodeAI").size(largura, ALTURA * k).dir(Direction::Ltr);
++    for &(x, y, w, h, vao, segunda) in &BLOCOS {
++        let c = if segunda { cor("#f2e6b8", "#74610f", p) } else { p.text };
++        logo = logo.child(el().absolute(x * k, y * k).size(w * k, h * k).fill(if vao { c.alpha(0.18) } else { c }));
++    }
++    logo
++}
++
++fn assinatura(p: &Pal, altura: f32) -> El {
++    static CAMINHO: OnceLock<Path> = OnceLock::new();
++    let [w, h] = ASSINATURA_TAM;
++    let caminho = CAMINHO.get_or_init(|| Path::from_svg(ASSINATURA));
++    canvas(Shape::new().view_box(w, h).fill_path(caminho, cor("#f2e6b8", "#74610f", p)))
++        .key("marca-assinatura")
++        .label("por Noni Alves")
++        .size(altura * w / h, altura)
++        .dir(Direction::Ltr)
++}
++
++/// O topo da conversa nova: nome e assinatura.
++pub(crate) fn topo(p: &Pal, painel: f32) -> El {
++    let espaco = if painel > 0.0 { painel } else { 1280.0 } - 48.0;
++    // Cada bloco cai em ponto inteiro, para o desenho nao borrar.
++    let k = (0.62 * espaco.min(720.0) / (LARGURA / 3.0)).floor().max(2.0) / 3.0;
++    let blocos = col().key("marca").w_full().center_x().gap(18.0);
++    blocos.child(nome(p, LARGURA * k)).child(assinatura(p, 46.0))
++}
+diff --git a/packages/desktop/apps/desktop/src/surfaces/mod.rs b/packages/desktop/apps/desktop/src/surfaces/mod.rs
+index 7887df0d..37b25171 100644
+--- a/packages/desktop/apps/desktop/src/surfaces/mod.rs
++++ b/packages/desktop/apps/desktop/src/surfaces/mod.rs
+@@ -2,6 +2,7 @@ pub mod automations;
+ pub mod browser;
+ pub mod code_view;
+ pub mod egg;
++pub(crate) mod marca;
+ pub mod files;
+ pub mod glitch;
+ pub mod mcp_apps;
+diff --git a/packages/desktop/apps/desktop/src/workspace/servers/connect_screen/view.rs b/packages/desktop/apps/desktop/src/workspace/servers/connect_screen/view.rs
+index 58daf46b..5c204b20 100644
+--- a/packages/desktop/apps/desktop/src/workspace/servers/connect_screen/view.rs
++++ b/packages/desktop/apps/desktop/src/workspace/servers/connect_screen/view.rs
+@@ -11,7 +11,6 @@ use super::super::machine::{self, Error, Event, Field, Method};
+ use super::{CONNECT_SCREEN, Mode, ScreenEvent, dispatch_form, dispatch_screen, submit_form};
+ use crate::App;
+ use crate::palette::{Pal, kit};
+-use crate::surfaces::egg::{WORDMARK_RECTS, wordmark_rect};
+ 
+ fn error_words(e: &Error) -> String {
+     match e {
+@@ -34,16 +33,7 @@ fn scan_error_words(e: ScanError) -> &'static str {
+ 
+ /// 160 pt OpenCode wordmark matching `@opencode/ui/wordmark` (`screen.css:19-23`).
+ fn brand_wordmark(p: &Pal) -> El {
+-    let w = 160.0_f32;
+-    let k = w / 234.0;
+-    let h = 42.0 * k;
+-    let stem: Color = p.text.alpha(if p.dark { 0.28 } else { 0.22 });
+-    let weak: Color = p.text.alpha(if p.dark { 0.12 } else { 0.08 });
+-    let mut logo = el().key("server-connect-brand").role("img").label("OpenCode").size(w, h).dir(Direction::Ltr);
+-    for &packed in &WORDMARK_RECTS {
+-        let (x, y, rw, rh, counter) = wordmark_rect(packed);
+-        logo = logo.child(el().absolute(x * k, y * k).size(rw * k, rh * k).fill(if counter { weak } else { stem }));
+-    }
++    let logo = crate::surfaces::marca::nome(p, 160.0);
+     row().w_full().justify_center().mb(16.0).child(logo)
+ }
+ 
+diff --git a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs b/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs
+index cce89ccc..198e2bf6 100644
+--- a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs
++++ b/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs
+@@ -380,7 +380,8 @@ fn resolve_uncached(env: &BTreeMap<String, String>, isolated: bool) -> Result<Re
+     }
+ 
+     // 3. System-installed opencode CLI or official OpenCode Desktop's CLI.
+-    if let Some(command) = find_system_or_official_cli(env) {
++    // NoniCodeAI: so o motor embutido, que tem o JARVIS; nunca o OpenCode instalado no computador.
++    if !packaged() && let Some(command) = find_system_or_official_cli(env) {
+         return Ok(ResolvedCli { version: None, command, staged_binary: None, bundled: false });
+     }
+ 
+diff --git a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/mod.rs b/packages/desktop/apps/desktop/src/workspace/servers/sidecar/mod.rs
+index 1618fadd..81af9fb3 100644
+--- a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/mod.rs
++++ b/packages/desktop/apps/desktop/src/workspace/servers/sidecar/mod.rs
+@@ -686,11 +686,11 @@ fn registration_file(reuse: bool, isolated: bool, env: Option<&BTreeMap<String,
+         if let Some(custom) = var("OPENCODE_DESKTOP_REUSE_SERVICE_FILE").filter(|v| !v.is_empty()) {
+             return Some(PathBuf::from(custom));
+         }
+-        return service::state_dir_with(var).map(|d| d.join("opencode").join("service.json"));
++        return service::state_dir_with(var).map(|d| d.join("nonicodeai").join("service.json"));
+     }
+     let state = if isolated { host::data_dir()? } else { service::state_dir_with(var)? };
+     let name = opencode_kit::local_service::registration_filename(var);
+-    Some(state.join("opencode").join(name))
++    Some(state.join("nonicodeai").join(name))
+ }
+ 
+ /// BackgroundService.ensure (packages/desktop/src/main/service/background-service.ts:52-156).
+diff --git a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/shell_env.rs b/packages/desktop/apps/desktop/src/workspace/servers/sidecar/shell_env.rs
+index 37df8d60..9b708163 100644
+--- a/packages/desktop/apps/desktop/src/workspace/servers/sidecar/shell_env.rs
++++ b/packages/desktop/apps/desktop/src/workspace/servers/sidecar/shell_env.rs
+@@ -157,7 +157,7 @@ fn config_dir_with(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+         .filter(|v| !v.is_empty())
+         .map(PathBuf::from)
+         .or_else(|| rune::dirs::home_from(&var).map(|home| home.join(".config")))?;
+-    Some(base.join("opencode"))
++    Some(base.join("nonicodeai"))
+ }
+ 
+ #[derive(serde::Deserialize)]
+diff --git a/packages/desktop/apps/desktop/src/workspace/system/dirs.rs b/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
+index e189907e..2a3ab61c 100644
+--- a/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
++++ b/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
+@@ -34,9 +34,9 @@ use rune::dirs::AppDirs;
+ use crate::App;
+ 
+ #[cfg(not(target_arch = "wasm32"))]
+-const APP_ID: &str = "rune-opencode";
++const APP_ID: &str = "nonicodeai";
+ #[cfg(not(target_arch = "wasm32"))]
+-const DEBUG_APP_ID: &str = "rune-opencode.debug";
++const DEBUG_APP_ID: &str = "nonicodeai.debug";
+ 
+ /// The app's folders, for code that removes them (`install`).
+ #[cfg(not(target_arch = "wasm32"))]
+diff --git a/packages/desktop/crates/opencode-kit/src/local_service.rs b/packages/desktop/crates/opencode-kit/src/local_service.rs
+index e8d44561..fcc42f5b 100644
+--- a/packages/desktop/crates/opencode-kit/src/local_service.rs
++++ b/packages/desktop/crates/opencode-kit/src/local_service.rs
+@@ -86,9 +86,9 @@ fn candidate_paths(var: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
+     let home = rune_core::dirs::home_from(&var);
+     let xdg = |k: &str, fallback: &[&str]| set(k).or_else(|| Some(fallback.iter().fold(home.clone()?, |p, part| p.join(part))));
+     [
+-        xdg("XDG_STATE_HOME", &[".local", "state"]).map(|d| d.join("opencode").join(registration_filename(&var))),
++        xdg("XDG_STATE_HOME", &[".local", "state"]).map(|d| d.join("nonicodeai").join(registration_filename(&var))),
+         set("OPENCODE_CONFIG_DIR").map(|d| d.join(SERVICE_FILE)),
+-        xdg("XDG_CONFIG_HOME", &[".config"]).map(|d| d.join("opencode").join(SERVICE_FILE)),
++        xdg("XDG_CONFIG_HOME", &[".config"]).map(|d| d.join("nonicodeai").join(SERVICE_FILE)),
+     ]
+     .into_iter()
+     .flatten()
+diff --git a/packages/desktop/crates/win-install/src/product.rs b/packages/desktop/crates/win-install/src/product.rs
+index fed99099..3055be8e 100644
+--- a/packages/desktop/crates/win-install/src/product.rs
++++ b/packages/desktop/crates/win-install/src/product.rs
+@@ -12,18 +12,18 @@ pub const EXE: &str = "opencode-desktop.exe";
+ /// The app's packaged library beside [`EXE`] (`apps/desktop-thin` + `apps/desktop-library`).
+ pub const DLL: &str = "opencode-desktop.dll";
+ /// Display publisher name shown in Apps & features and PE `CompanyName`.
+-pub const PUBLISHER: &str = "OpenCode";
+-pub const HOMEPAGE: &str = "https://opencode.ai";
++pub const PUBLISHER: &str = "Noni Alves";
++pub const HOMEPAGE: &str = "https://github.com/nonialves88/NoniCodeAI";
+ /// The official scheme and channel app IDs from `packages/desktop/electron-builder.config.ts`.
+ pub const OPENCODE_SCHEME: &str = "opencode";
+ pub const STABLE_ID: &str = "ai.opencode.desktop";
+ pub const DEV_ID: &str = "ai.opencode.desktop.dev";
+ pub const LOCAL_ID: &str = "ai.opencode.desktop.local";
+ /// Internal single-instance lock namespace shared across upgrades.
+-pub(crate) const FAMILY: &str = "anomaly.opencode-rune";
++pub(crate) const FAMILY: &str = "br.noni.nonicodeai";
+ /// Pre-consolidation Windows Rune dev uninstall/registration ID, retained for migration.
+ #[cfg(feature = "runtime")]
+-pub(crate) const LEGACY_RUNE_ID: &str = "anomaly.opencode-rune";
++pub(crate) const LEGACY_RUNE_ID: &str = "br.noni.nonicodeai.anterior";
+ 
+ /// The release channel `channel` names when it is an app of its own beside dev's: `stable` or
+ /// `beta` (`electron-builder.config.ts`).
+@@ -189,14 +189,7 @@ impl Product {
+         let protected_data_dirs = Vec::new();
+         let mut spec = ProductSpec::new(&self.name, &self.id, EXE, &self.version)
+             .with_folder(&self.folder)
+-            .with_family(
+-                STABLE_ID,
+-                vec![
+-                    LEGACY_RUNE_ID.to_owned(),
+-                    "anomaly.opencode-rune.beta".to_owned(),
+-                    "anomaly.opencode-rune.stable".to_owned(),
+-                ],
+-            )
++            .with_family(&self.id, Vec::new()) // NoniCodeAI: nunca assume o lugar do OpenCode instalado
+             .with_scheme(&self.scheme)
+             .with_companion_dll(DLL)
+             .with_app_artifact("opencode", "desktop")
+@@ -204,10 +197,7 @@ impl Product {
+             .with_publisher(PUBLISHER)
+             .with_homepage(HOMEPAGE)
+             .with_accepted_artifacts(vec!["desktop-rune".to_owned(), "desktop".to_owned()])
+-            .with_allowed_existing_exes(vec![
+-                "OpenCode.exe".to_owned(),
+-                "OpenCode Dev.exe".to_owned(),
+-            ])
++            .with_allowed_existing_exes(Vec::new())
+             .with_protected_data_dirs(protected_data_dirs);
+         if self.id == LOCAL_ID {
+             spec = spec.with_shortcut_basename(format!("{} (Local)", self.name));
+diff --git a/packages/desktop/features/egg/src/input.rs b/packages/desktop/features/egg/src/input.rs
+index 5d1412c3..9d81664c 100644
+--- a/packages/desktop/features/egg/src/input.rs
++++ b/packages/desktop/features/egg/src/input.rs
+@@ -192,7 +192,8 @@ pub fn blur(s: &mut dyn EggHost) {
+ /// no game to play (`wordmark-machine.ts:209`).
+ pub fn can_play_command(s: &dyn EggHost) -> bool {
+     let egg = s.egg();
+-    egg.found
++    // O jogo escondido usa as letras do nome antigo.
++    false && egg.found
+         && !s.reduced_motion()
+         && s.is_draft_route()
+         && egg.live.as_deref().is_none_or(|l| l.auto == Auto::Off && matches!(l.state, State::Hidden | State::Idle { .. }))
+diff --git a/packages/desktop/features/export-logs/src/archive.rs b/packages/desktop/features/export-logs/src/archive.rs
+index a5317526..68b56d00 100644
+--- a/packages/desktop/features/export-logs/src/archive.rs
++++ b/packages/desktop/features/export-logs/src/archive.rs
+@@ -75,13 +75,13 @@ pub(super) fn server_log_roots(data_dir: Option<&Path>, home: &str) -> Vec<PathB
+     if let Some(xdg) = std::env::var_os("XDG_DATA_HOME")
+         && !xdg.is_empty()
+     {
+-        push(PathBuf::from(xdg).join("opencode").join("log"));
++        push(PathBuf::from(xdg).join("nonicodeai").join("log"));
+     }
+     if !home.is_empty() {
+-        push(Path::new(home).join(".local").join("share").join("opencode").join("log"));
++        push(Path::new(home).join(".local").join("share").join("nonicodeai").join("log"));
+     }
+     if let Some(data) = data_dir {
+-        push(data.join("opencode").join("log"));
++        push(data.join("nonicodeai").join("log"));
+     }
+     roots
+ }
+diff --git a/packages/desktop/features/settings/src/pages/appearance.rs b/packages/desktop/features/settings/src/pages/appearance.rs
+index e710fc38..ce9f961d 100644
+--- a/packages/desktop/features/settings/src/pages/appearance.rs
++++ b/packages/desktop/features/settings/src/pages/appearance.rs
+@@ -356,7 +356,7 @@ fn view_inner(s: &dyn SettingsHost, ops: &dyn AppearanceOps, p: &Pal) -> El {
+     }
+     let (current_theme, current_theme_name) = themes
+         .get(opencode_ui::themes::index(&st.theme))
+-        .map_or((opencode_ui::themes::DEFAULT, "OpenCode"), |t| (t.id.as_str(), t.name.as_str()));
++        .map_or((opencode_ui::themes::DEFAULT, "JARVIS"), |t| (t.id.as_str(), t.name.as_str()));
+     let face = |family: Family| {
+         let mut t = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
+         t.family = family;
+diff --git a/packages/desktop/features/updater/src/config.rs b/packages/desktop/features/updater/src/config.rs
+index a84c5bba..0f01c2b4 100644
+--- a/packages/desktop/features/updater/src/config.rs
++++ b/packages/desktop/features/updater/src/config.rs
+@@ -102,7 +102,8 @@ const INFO_PLIST_MAX_BYTES: u64 = 16 * 1024;
+ /// True when `OPENCODE_DISABLE_AUTOUPDATE` is set to `1` or `true` (case-insensitive),
+ /// matching `packages/cli/src/services/updater.ts`.
+ pub(crate) fn env_autoupdate_disabled() -> bool {
+-    env("OPENCODE_DISABLE_AUTOUPDATE").is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
++    // NoniCodeAI: a atualizacao do OpenCode trocaria este programa pelo deles.
++    true
+ }
+ 
+ #[cfg(unix)]
+diff --git a/packages/tui/src/app.tsx b/packages/tui/src/app.tsx
+index 16b75740..b10a3580 100644
+--- a/packages/tui/src/app.tsx
++++ b/packages/tui/src/app.tsx
+@@ -685,14 +685,14 @@ function App() {
+     if (!terminalTitleEnabled()) return
+ 
+     if (route.data.type === "home") {
+-      setTerminalTitle(renderer, "OpenCode")
++      setTerminalTitle(renderer, "NoniCodeAI")
+       return
+     }
+ 
+     if (route.data.type === "session") {
+       const title = session?.title
+       if (!title || isFallbackTitle(title)) {
+-        setTerminalTitle(renderer, "OpenCode")
++        setTerminalTitle(renderer, "NoniCodeAI")
+         return
+       }
+ 
+@@ -1115,7 +1115,7 @@ function App() {
+         ? [
+             {
+               name: "opencode.update",
+-              title: "Update OpenCode",
++              title: "Update NoniCodeAI",
+               slash: { name: "update" },
+               run: () => updater.open?.("manual"),
+               category: "System",
+diff --git a/packages/tui/src/attention.ts b/packages/tui/src/attention.ts
+index 544668de..f38002a2 100644
+--- a/packages/tui/src/attention.ts
++++ b/packages/tui/src/attention.ts
+@@ -32,7 +32,7 @@ type AttentionHost = Attention & {
+   dispose(): void
+ }
+ 
+-const DEFAULT_TITLE = "OpenCode"
++const DEFAULT_TITLE = "NoniCodeAI"
+ const TITLE_LIMIT = 80
+ const MESSAGE_LIMIT = 240
+ const BUILTIN_SOUNDS: Record<AttentionSoundName, string> = {
+diff --git a/packages/tui/src/component/error-component.tsx b/packages/tui/src/component/error-component.tsx
+index 0bf3bf4a..01726dc6 100644
+--- a/packages/tui/src/component/error-component.tsx
++++ b/packages/tui/src/component/error-component.tsx
+@@ -118,7 +118,7 @@ export function ErrorComponent(props: { error: Error; reset: () => void; mode?:
+         {/* Headline */}
+         <box flexDirection="column" alignItems="center" flexShrink={0}>
+           <text attributes={TextAttributes.BOLD} fg={colors.text}>
+-            OpenCode crashed
++            NoniCodeAI crashed
+           </text>
+           <Show when={showSubtext()}>
+             <text fg={colors.muted}>An unexpected error stopped the session.</text>
+@@ -211,7 +211,7 @@ export function ErrorComponent(props: { error: Error; reset: () => void; mode?:
+                   ? "Clipboard write failed. Try again or report the crash manually."
+                   : "Copy the report and open a GitHub issue to help us fix this."}
+             </text>
+-            <text fg={colors.muted}>OpenCode {app.version}</text>
++            <text fg={colors.muted}>NoniCodeAI {app.version}</text>
+           </box>
+         </Show>
+       </box>
+diff --git a/packages/tui/src/context/theme.tsx b/packages/tui/src/context/theme.tsx
+index 078e0266..623bceed 100644
+--- a/packages/tui/src/context/theme.tsx
++++ b/packages/tui/src/context/theme.tsx
+@@ -138,7 +138,7 @@ const themeContext = createSimpleContext({
+     const [store, setStore] = createStore<State>({
+       mode: lock ?? renderer.themeMode ?? props.mode,
+       lock,
+-      active: config.theme?.name || "opencode",
++      active: config.theme?.name || "jarvis",
+       ready: false,
+     })
+ 
+@@ -146,7 +146,7 @@ const themeContext = createSimpleContext({
+       on(
+         () => config.theme?.name,
+         (name) => {
+-          const theme = name || "opencode"
++          const theme = name || "jarvis"
+           if (store.active === theme) return
+           setStore("active", theme)
+           if (theme === "system") refreshPalette()
+diff --git a/packages/tui/src/logo.ts b/packages/tui/src/logo.ts
+index 8c570fb9..f020f491 100644
+--- a/packages/tui/src/logo.ts
++++ b/packages/tui/src/logo.ts
+@@ -1,6 +1,6 @@
+ export const logo = {
+-  left: ["                   ", "█▀▀█ █▀▀█ █▀▀█ █▀▀▄", "█__█ █__█ █^^^ █__█", "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀~~▀"],
+-  right: ["             ▄     ", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█", "█___ █__█ █__█ █^^^", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀"],
++  left: ["               ▀", "█▀▀▄ █▀▀█ █▀▀▄ █", "█__█ █__█ █__█ █", "▀~~▀ ▀▀▀▀ ▀~~▀ ▀"],
++  right: ["             ▄           ▀", "█▀▀▀ █▀▀█ █▀▀█ █▀▀█ █▀▀█ █", "█___ █__█ █__█ █^^^ █^^█ █", "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀~~▀ ▀"],
+ }
+ 
+ export const go = {
+diff --git a/packages/tui/src/mini/footer.permission.tsx b/packages/tui/src/mini/footer.permission.tsx
+index 1741b599..db5d8135 100644
+--- a/packages/tui/src/mini/footer.permission.tsx
++++ b/packages/tui/src/mini/footer.permission.tsx
+@@ -112,7 +112,7 @@ export function RejectField(props: {
+       minHeight={1}
+       maxHeight={3}
+       wrapMode="word"
+-      placeholder="Tell OpenCode what to do differently"
++      placeholder="Diga o que fazer diferente"
+       placeholderColor={props.theme.muted}
+       textColor={props.theme.formfieldText}
+       focusedTextColor={props.theme.formfieldFocusedText}
+@@ -324,7 +324,7 @@ export function RunPermissionBody(props: {
+           {title()}
+         </text>
+         <Show when={!compact() && stage() === "reject"}>
+-          <text fg={props.theme.muted}>Tell OpenCode what to do differently</text>
++          <text fg={props.theme.muted}>Diga o que fazer diferente</text>
+         </Show>
+       </box>
+ 
+diff --git a/packages/tui/src/mini/runtime.lifecycle.ts b/packages/tui/src/mini/runtime.lifecycle.ts
+index dcbc46ed..43163115 100644
+--- a/packages/tui/src/mini/runtime.lifecycle.ts
++++ b/packages/tui/src/mini/runtime.lifecycle.ts
+@@ -180,7 +180,7 @@ export async function createRuntimeLifecycle(input: LifecycleInput): Promise<Lif
+   const setTitle = (title?: string) => {
+     setSession({ id: input.getSessionID?.() ?? input.sessionID, title })
+     if (input.host.platform !== "linux") return
+-    if (!title || isFallbackTitle(title)) return setTerminalTitle(renderer, "OpenCode")
++    if (!title || isFallbackTitle(title)) return setTerminalTitle(renderer, "NoniCodeAI")
+     setTerminalTitle(renderer, `OC | ${title.length > 40 ? title.slice(0, 37) + "…" : title}`)
+   }
+   setTitle(input.sessionTitle)
+diff --git a/packages/tui/src/routes/home.tsx b/packages/tui/src/routes/home.tsx
+index ddba5555..06ed9bf7 100644
+--- a/packages/tui/src/routes/home.tsx
++++ b/packages/tui/src/routes/home.tsx
+@@ -17,7 +17,7 @@ import { useExit } from "../context/exit"
+ import { FadeInText } from "../component/fade-in-text"
+ 
+ const placeholder = {
+-  normal: ["Fix a TODO in the codebase", "What is the tech stack of this project?", "Fix broken tests"],
++  normal: ["O que este projeto faz?", "@todos o que vocês melhorariam aqui?", "@gemini revise a última mudança"],
+   shell: ["ls -la", "git status", "pwd"],
+ }
+ 
+@@ -27,6 +27,7 @@ export function Home() {
+   const [ref, setRef] = createSignal<PromptRef | undefined>()
+   const [startup, setStartup] = createSignal<string>()
+   const args = useArgs()
++  const theme = useTheme()
+   const local = useLocal()
+   const editor = useEditorContext()
+   const data = useData()
+@@ -100,6 +101,7 @@ export function Home() {
+           <Logo />
+         </box>
+         <box height={1} flexShrink={0} />
++        <text fg={theme.text.muted}>JARVIS e a equipe, por Noni Alves</text>
+         <UpdateNotification width={logoWidth()} />
+         <box width="100%" maxWidth={75} zIndex={1000} paddingTop={1} flexShrink={0} position="relative">
+           <Prompt ref={bind} placeholders={placeholder} disabled={forms().length > 0} />
+diff --git a/packages/tui/src/routes/session/permission.tsx b/packages/tui/src/routes/session/permission.tsx
+index b02be521..aab08688 100644
+--- a/packages/tui/src/routes/session/permission.tsx
++++ b/packages/tui/src/routes/session/permission.tsx
+@@ -326,7 +326,7 @@ function RejectPrompt(props: {
+           <text fg={theme.text.base}>Reject permission</text>
+         </box>
+         <box paddingLeft={1}>
+-          <text fg={theme.text.muted}>Tell OpenCode what to do differently</text>
++          <text fg={theme.text.muted}>Diga o que fazer diferente</text>
+         </box>
+       </box>
+       <box
+diff --git a/packages/tui/src/theme/assets/jarvis.json b/packages/tui/src/theme/assets/jarvis.json
+new file mode 100644
+index 00000000..6996f93d
+--- /dev/null
++++ b/packages/tui/src/theme/assets/jarvis.json
+@@ -0,0 +1,245 @@
++{
++  "$schema": "https://opencode.ai/theme.json",
++  "defs": {
++    "darkStep1": "#14232e",
++    "darkStep2": "#1a2d3a",
++    "darkStep3": "#233b4a",
++    "darkStep4": "#2a4453",
++    "darkStep5": "#314c5b",
++    "darkStep6": "#38525f",
++    "darkStep7": "#45626f",
++    "darkStep8": "#6d8793",
++    "darkStep9": "#f2e6b8",
++    "darkStep10": "#fbf3d2",
++    "darkStep11": "#a5b9c2",
++    "darkStep12": "#e9f0f2",
++    "darkSecondary": "#86b6ff",
++    "darkAccent": "#b9a8ff",
++    "darkRed": "#ff8f7d",
++    "darkOrange": "#f5a867",
++    "darkGreen": "#6fd9bd",
++    "darkCyan": "#86b6ff",
++    "darkYellow": "#f2e6b8",
++    "lightStep1": "#e3ecee",
++    "lightStep2": "#f3f8f8",
++    "lightStep3": "#ffffff",
++    "lightStep4": "#d8e4e7",
++    "lightStep5": "#cbd9dd",
++    "lightStep6": "#c0d0d5",
++    "lightStep7": "#b3c6cc",
++    "lightStep8": "#7f969f",
++    "lightStep9": "#74610f",
++    "lightStep10": "#5c4d0b",
++    "lightStep11": "#4a626d",
++    "lightStep12": "#15262f",
++    "lightSecondary": "#1f59bd",
++    "lightAccent": "#5f45c2",
++    "lightRed": "#a92f1d",
++    "lightOrange": "#a3520c",
++    "lightGreen": "#0d7059",
++    "lightCyan": "#1f59bd",
++    "lightYellow": "#74610f"
++  },
++  "theme": {
++    "primary": {
++      "dark": "darkStep9",
++      "light": "lightStep9"
++    },
++    "secondary": {
++      "dark": "darkSecondary",
++      "light": "lightSecondary"
++    },
++    "accent": {
++      "dark": "darkAccent",
++      "light": "lightAccent"
++    },
++    "error": {
++      "dark": "darkRed",
++      "light": "lightRed"
++    },
++    "warning": {
++      "dark": "darkOrange",
++      "light": "lightOrange"
++    },
++    "success": {
++      "dark": "darkGreen",
++      "light": "lightGreen"
++    },
++    "info": {
++      "dark": "darkCyan",
++      "light": "lightCyan"
++    },
++    "text": {
++      "dark": "darkStep12",
++      "light": "lightStep12"
++    },
++    "textMuted": {
++      "dark": "darkStep11",
++      "light": "lightStep11"
++    },
++    "background": {
++      "dark": "darkStep1",
++      "light": "lightStep1"
++    },
++    "backgroundPanel": {
++      "dark": "darkStep2",
++      "light": "lightStep2"
++    },
++    "backgroundElement": {
++      "dark": "darkStep3",
++      "light": "lightStep3"
++    },
++    "border": {
++      "dark": "darkStep7",
++      "light": "lightStep7"
++    },
++    "borderActive": {
++      "dark": "darkStep8",
++      "light": "lightStep8"
++    },
++    "borderSubtle": {
++      "dark": "darkStep6",
++      "light": "lightStep6"
++    },
++    "diffAdded": {
++      "dark": "#4fd6be",
++      "light": "#1e725c"
++    },
++    "diffRemoved": {
++      "dark": "#c53b53",
++      "light": "#c53b53"
++    },
++    "diffContext": {
++      "dark": "#828bb8",
++      "light": "#7086b5"
++    },
++    "diffHunkHeader": {
++      "dark": "#828bb8",
++      "light": "#7086b5"
++    },
++    "diffHighlightAdded": {
++      "dark": "#b8db87",
++      "light": "#4db380"
++    },
++    "diffHighlightRemoved": {
++      "dark": "#e26a75",
++      "light": "#f52a65"
++    },
++    "diffAddedBg": {
++      "dark": "#173b3c",
++      "light": "#d3ebe3"
++    },
++    "diffRemovedBg": {
++      "dark": "#4a2b2c",
++      "light": "#f8dcd6"
++    },
++    "diffContextBg": {
++      "dark": "darkStep2",
++      "light": "lightStep2"
++    },
++    "diffLineNumber": {
++      "dark": "#8f8f8f",
++      "light": "#595959"
++    },
++    "diffAddedLineNumberBg": {
++      "dark": "#1b4545",
++      "light": "#c3e2d8"
++    },
++    "diffRemovedLineNumberBg": {
++      "dark": "#573234",
++      "light": "#f1cbc3"
++    },
++    "markdownText": {
++      "dark": "darkStep12",
++      "light": "lightStep12"
++    },
++    "markdownHeading": {
++      "dark": "darkAccent",
++      "light": "lightAccent"
++    },
++    "markdownLink": {
++      "dark": "darkStep9",
++      "light": "lightStep9"
++    },
++    "markdownLinkText": {
++      "dark": "darkCyan",
++      "light": "lightCyan"
++    },
++    "markdownCode": {
++      "dark": "darkGreen",
++      "light": "lightGreen"
++    },
++    "markdownBlockQuote": {
++      "dark": "darkYellow",
++      "light": "lightYellow"
++    },
++    "markdownEmph": {
++      "dark": "darkYellow",
++      "light": "lightYellow"
++    },
++    "markdownStrong": {
++      "dark": "darkOrange",
++      "light": "lightOrange"
++    },
++    "markdownHorizontalRule": {
++      "dark": "darkStep11",
++      "light": "lightStep11"
++    },
++    "markdownListItem": {
++      "dark": "darkStep9",
++      "light": "lightStep9"
++    },
++    "markdownListEnumeration": {
++      "dark": "darkCyan",
++      "light": "lightCyan"
++    },
++    "markdownImage": {
++      "dark": "darkStep9",
++      "light": "lightStep9"
++    },
++    "markdownImageText": {
++      "dark": "darkCyan",
++      "light": "lightCyan"
++    },
++    "markdownCodeBlock": {
++      "dark": "darkStep12",
++      "light": "lightStep12"
++    },
++    "syntaxComment": {
++      "dark": "darkStep11",
++      "light": "lightStep11"
++    },
++    "syntaxKeyword": {
++      "dark": "darkAccent",
++      "light": "lightAccent"
++    },
++    "syntaxFunction": {
++      "dark": "darkStep9",
++      "light": "lightStep9"
++    },
++    "syntaxVariable": {
++      "dark": "darkRed",
++      "light": "lightRed"
++    },
++    "syntaxString": {
++      "dark": "darkGreen",
++      "light": "lightGreen"
++    },
++    "syntaxNumber": {
++      "dark": "darkOrange",
++      "light": "lightOrange"
++    },
++    "syntaxType": {
++      "dark": "darkYellow",
++      "light": "lightYellow"
++    },
++    "syntaxOperator": {
++      "dark": "darkCyan",
++      "light": "lightCyan"
++    },
++    "syntaxPunctuation": {
++      "dark": "darkStep12",
++      "light": "lightStep12"
++    }
++  }
++}
+\ No newline at end of file
+diff --git a/packages/tui/src/theme/v1.ts b/packages/tui/src/theme/v1.ts
+index 5f76c654..0a64b6ca 100644
+--- a/packages/tui/src/theme/v1.ts
++++ b/packages/tui/src/theme/v1.ts
+@@ -20,6 +20,7 @@ import mercury from "./assets/mercury.json" with { type: "json" }
+ import monokai from "./assets/monokai.json" with { type: "json" }
+ import nightowl from "./assets/nightowl.json" with { type: "json" }
+ import nord from "./assets/nord.json" with { type: "json" }
++import jarvis from "./assets/jarvis.json" with { type: "json" }
+ import onedark from "./assets/one-dark.json" with { type: "json" }
+ import orng from "./assets/orng.json" with { type: "json" }
+ import osakaJade from "./assets/osaka-jade.json" with { type: "json" }
+@@ -53,6 +54,7 @@ export const DEFAULT_THEMES: Record<string, ThemeV1Json> = {
+   mercury,
+   monokai,
+   nightowl,
++  jarvis,
+   nord,
+   ["one-dark"]: onedark,
+   ["osaka-jade"]: osakaJade,
+diff --git a/packages/util/src/global.ts b/packages/util/src/global.ts
+index 5fe51f82..16155a54 100644
+--- a/packages/util/src/global.ts
++++ b/packages/util/src/global.ts
+@@ -9,7 +9,7 @@ import { roots } from "#global-roots"
+ import { Flock } from "./flock.js"
+ import { makeGlobalNode } from "./effect/app-node.js"
+ 
+-const app = "opencode"
++const app = "nonicodeai"
+ const { data, cache, config, state, tmp } = roots(app)
+ 
+ const paths = {
+diff --git a/packages/util/src/patch.ts b/packages/util/src/patch.ts
+index 35f9f868..bc68cfb9 100644
+--- a/packages/util/src/patch.ts
++++ b/packages/util/src/patch.ts
+@@ -130,7 +130,11 @@ export function derive(path: string, chunks: ReadonlyArray<UpdateFileChunk>, ori
+   const lines = source.text.split("\n")
+   if (lines.at(-1) === "") lines.pop()
+   const replacements = computeReplacements(lines, path, chunks)
+-  for (const [start, remove, insert] of replacements.reverse()) lines.splice(start, remove, ...insert)
++  // O patch chega com quebra simples; num arquivo do Windows, cada linha posta leva a quebra do arquivo.
++  const crlf = source.text.includes("\r\n")
++  const ending = (line: string) => (crlf && !line.endsWith("\r") ? `${line}\r` : line)
++  for (const [start, remove, insert] of replacements.reverse()) lines.splice(start, remove, ...insert.map(ending))
++  if (crlf && lines.length && !source.text.endsWith("\n")) lines.push(ending(lines.pop()!))
+   // The split removed the file's terminating newline, so restore exactly one and keep any trailing blank line.
+   lines.push("")
+   const next = Bom.split(lines.join("\n"))
