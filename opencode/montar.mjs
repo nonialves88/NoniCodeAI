@@ -40,4 +40,12 @@ for (const pasta of readdirSync(idiomas, { withFileTypes: true })) {
     if (depois !== antes) writeFileSync(caminho, depois);
   }
 }
+
+// Textos da janela que o OpenCode nao traz em portugues, ou que aqui dizem outra coisa.
+const textos = Object.entries(JSON.parse(readFileSync(join(aqui, "idioma/janela.json"), "utf8")));
+const arquivos = ["official", "rune", "intl", "fill"].map((pasta) => join(idiomas, pasta, "br.json"));
+const traducoes = arquivos.map((caminho) => JSON.parse(readFileSync(caminho, "utf8")));
+for (const [chave, texto] of textos) (traducoes.find((lista) => Object.hasOwn(lista, chave)) ?? traducoes.at(-1))[chave] = texto;
+arquivos.forEach((caminho, i) => writeFileSync(caminho, JSON.stringify(traducoes[i], null, 2) + "\n"));
+
 console.log(`NoniCodeAI ${base.versao} montado em ${destino}`);

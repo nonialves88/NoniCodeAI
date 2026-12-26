@@ -32,7 +32,9 @@ jobs:
         run: |
           export OPENCODE_VERSION=$(node -p "require('$GITHUB_WORKSPACE/opencode/base.json').versao")
           bun install --frozen-lockfile
-          (cd packages/core && bun test test/nonicode-crlf.test.ts test/tool-patch.test.ts)
+          (cd packages/core && bun test test/nonicode-crlf.test.ts test/tool-patch.test.ts test/permission.test.ts)
+          (cd packages/util && bun test test/idioma.test.ts)
+          (cd packages/tui && bun test test/ui/cor-do-agente.test.ts)
           cd packages/cli
           OPENCODE_TARGET=windows-x64-baseline bun run script/build.ts --skip-web-ui
           mkdir -p "$RUNNER_TEMP/saida"

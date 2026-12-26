@@ -29,7 +29,7 @@ desligados, porque mexeriam no outro programa.
 
 ## Instalar no Windows
 
-Abra o `NoniCodeAI-0.4.0-instalar.exe`. Ele instala so para o seu usuario, sem pedir administrador: a janela fica no
+Abra o `NoniCodeAI-0.4.1-instalar.exe`. Ele instala so para o seu usuario, sem pedir administrador: a janela fica no
 menu Iniciar e o comando `nonicode` no terminal. Como nao tem assinatura paga, o Windows pode avisar que o aplicativo
 nao e reconhecido.
 
@@ -41,6 +41,7 @@ O repositorio guarda so o que e nosso: o motor da equipe em `src/jarvis` e as mu
 npm install && npm test                    # testa o motor
 node opencode/montar.mjs ../programa       # baixa o OpenCode no commit fixado e aplica tudo
 opencode/patch.sh ../programa              # refaz o patch depois de editar a pasta montada
+node --experimental-strip-types opencode/traduzir.mjs ../programa   # liga frases novas do dicionario ao codigo do terminal
 ```
 
 O fluxo `programa` do GitHub Actions gera o instalador do Windows e o `nonicode.exe`.
